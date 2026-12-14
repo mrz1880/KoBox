@@ -123,7 +123,7 @@ const AUTOMATIC_CLEANUP: Record<MailLanguage, CleanupMailText> = {
       '',
       report.trigger === 'ruleMet'
         ? 'Des torrents remplissaient ta règle de nettoyage.'
-        : 'Ta seedbox avait dépassé 90 % de ton espace.',
+        : `Ta seedbox avait dépassé ${String(QuotaPressure.criticalPercent())} % de ton espace.`,
       ...(report.deleted.length === 0
         ? [
             "Comme tu l'as choisi, KoBox devait faire de la place, mais n'a finalement rien supprimé :",
@@ -151,7 +151,7 @@ const AUTOMATIC_CLEANUP: Record<MailLanguage, CleanupMailText> = {
       '',
       report.trigger === 'ruleMet'
         ? 'Some torrents met your cleanup rule.'
-        : 'Your seedbox went past 90 % of your space.',
+        : `Your seedbox went past ${String(QuotaPressure.criticalPercent())} % of your space.`,
       ...(report.deleted.length === 0
         ? [
             'As you chose, KoBox was to make room, but deleted nothing in the end:',
