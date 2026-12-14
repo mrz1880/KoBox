@@ -163,6 +163,27 @@ describe('formatEvent', () => {
     expect(formatted.body).toContain('https://box.example.org/admin/users/alice');
   });
 
+  it('should_tell_an_admin_whose_downloads_were_paused_and_what_frees_them', () => {
+    const formatted = formatEvent(
+      {
+        type: 'DownloadsPausedForFullSpace',
+        username: 'alice',
+        paused: 7,
+        usedBytes: 381 * 1024 ** 3,
+        allowanceBytes: 400 * 1024 ** 3,
+      },
+      context,
+    );
+
+    expect(formatted.title).toBe('[box.example.org] Downloads paused for alice: space full');
+    expect(formatted.body).toContain('KoBox paused 7 downloads of alice');
+    expect(formatted.body).toContain('Their space is full: 381 GiB used of 400 GiB.');
+    expect(formatted.body).toContain(
+      'What to do: Nothing if they clean up: their downloads start again once they are back under 90 %. Raise their allowance on their page if they need more room.',
+    );
+    expect(formatted.body).toContain('https://box.example.org/admin/users/alice');
+  });
+
   it('should_send_an_admin_to_the_log_of_an_rtorrent_crashing_with_room_left', () => {
     const formatted = formatEvent(
       { type: 'ServiceUnhealthy', username: 'alice', detail: 'rtorrent keeps crashing', restarts: 3 },

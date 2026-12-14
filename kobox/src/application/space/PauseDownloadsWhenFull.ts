@@ -1,5 +1,9 @@
 import { DownloadPause } from '../../domain/space/DownloadPause.js';
-import type { MemberDownloadsPort, PausedDownloadRepository } from '../../domain/space/ports.js';
+import type {
+  MemberDownloadsPort,
+  PausedDownloadRepository,
+  SpaceNotificationPort,
+} from '../../domain/space/ports.js';
 import { messageOf } from '../../domain/shared/errorMessage.js';
 import type { TorrentInstanceRepository } from '../../domain/torrent/ports.js';
 import type { QuotaPort, UserRepository } from '../../domain/user/ports.js';
@@ -24,6 +28,7 @@ interface Deps {
   readonly downloads: MemberDownloadsPort;
   readonly paused: PausedDownloadRepository;
   readonly mailer: DownloadsPausedMailer;
+  readonly notifications: SpaceNotificationPort;
   readonly clock: () => string;
 }
 
@@ -97,14 +102,21 @@ export class PauseDownloadsWhenFull {
       await this.deps.downloads.resume(scgiPort, infoHash);
     }
     await this.deps.paused.replace(user.username, decision.pausedAfter);
-    // one mail when the downloads first stop, not one per torrent dropped
-    // while the space is still full
+    // one mail to the member and one notice to the admins when the downloads
+    // first stop, not one per torrent dropped while the space is still full
     if (pausedBefore.length === 0 && decision.pause.length > 0) {
       await this.deps.mailer.downloadsPaused(
         user.username,
         { used, allowance: user.quota, paused: decision.pause.length },
         this.deps.clock(),
       );
+      await this.deps.notifications.notify({
+        type: 'DownloadsPausedForFullSpace',
+        username: user.username.value,
+        paused: decision.pause.length,
+        usedBytes: used.toBytes(),
+        allowanceBytes: user.quota.toBytes(),
+      });
     }
     return { paused: decision.pause.length, resumed: decision.resume.length };
   }

@@ -68,6 +68,7 @@ import type {
   NotificationContext,
 } from '../infrastructure/notifications/formatEvent.js';
 import type { SecurityNotificationPort } from '../domain/security/ports.js';
+import type { SpaceNotificationPort } from '../domain/space/ports.js';
 import type { TrackerNotificationPort } from '../domain/tracker/ports.js';
 import type { NotificationPort, PasswordSealerPort } from '../domain/user/ports.js';
 import { ComponentName } from '../domain/installation/ComponentName.js';
@@ -292,7 +293,7 @@ function buildNotifier(
   logger: Logger,
   outbox: MailOutboxPort,
   db: KoboxDatabase,
-): NotificationPort & TrackerNotificationPort & SecurityNotificationPort {
+): NotificationPort & TrackerNotificationPort & SecurityNotificationPort & SpaceNotificationPort {
   const channels: NotificationChannel[] = [];
   const ntfyUrl = process.env.KOBOX_NTFY_URL;
   if (ntfyUrl !== undefined && ntfyUrl !== '') {
@@ -799,6 +800,7 @@ export function buildContainer(name: string): Container {
     mail: { users: repo, credentials, address: portalAddress(db), outbox },
     downloads: rtorrentControl,
     pausedDownloads: new SqlitePausedDownloadRepository(db),
+    notifications,
     clock: nowStamp,
   });
   const useCases = buildUseCases({

@@ -97,6 +97,7 @@ import type {
   MemberDownloadsPort,
   MemberTorrentsPort,
   PausedDownloadRepository,
+  SpaceNotificationPort,
   SeedRuleRepository,
   SpacePreferenceRepository,
   TorrentDataPort,
@@ -270,6 +271,7 @@ export interface SpaceUseCaseDeps {
   readonly mail: SpaceMailerDeps;
   readonly downloads: MemberDownloadsPort;
   readonly pausedDownloads: PausedDownloadRepository;
+  readonly notifications: SpaceNotificationPort;
   readonly clock: () => string;
 }
 

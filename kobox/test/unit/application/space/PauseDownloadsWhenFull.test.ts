@@ -9,6 +9,7 @@ import type { Username } from '../../../../src/domain/user/Username.js';
 import { InMemoryPausedDownloadRepository } from '../../../../src/infrastructure/persistence/InMemoryPausedDownloadRepository.js';
 import { InMemoryTorrentInstanceRepository } from '../../../../src/infrastructure/persistence/InMemoryTorrentInstanceRepository.js';
 import { InMemoryUserRepository } from '../../../../src/infrastructure/persistence/InMemoryUserRepository.js';
+import { FakeNotifications } from '../../../../src/infrastructure/system/fakes/FakeNotifications.js';
 import { FakeMemberDownloads } from '../../../../src/infrastructure/system/fakes/FakeMemberDownloads.js';
 import { FakeQuota } from '../../../../src/infrastructure/system/fakes/FakeQuota.js';
 import { aUser } from '../../../builders/UserBuilder.js';
@@ -37,6 +38,7 @@ let bob: SeedboxUser;
 let quota: FakeQuota;
 let downloads: FakeMemberDownloads;
 let mailer: RecordingMailer;
+let notifications: FakeNotifications;
 let guard: PauseDownloadsWhenFull;
 
 async function withRtorrent(
@@ -65,6 +67,7 @@ beforeEach(async () => {
   quota = new FakeQuota();
   downloads = new FakeMemberDownloads();
   mailer = new RecordingMailer();
+  notifications = new FakeNotifications();
   guard = new PauseDownloadsWhenFull({
     users,
     instances,
@@ -72,6 +75,7 @@ beforeEach(async () => {
     downloads,
     paused: new InMemoryPausedDownloadRepository(),
     mailer,
+    notifications,
     clock: () => AT,
   });
 });
@@ -120,6 +124,28 @@ describe('PauseDownloadsWhenFull', () => {
 
     expect(downloads.paused.map((call) => call.infoHash)).toEqual([A.value, B.value]);
     expect(mailer.mailed).toEqual([{ username: 'alice', paused: 1 }]);
+  });
+
+  it('should_tell_the_admins_once_when_a_member_downloads_are_first_paused', async () => {
+    quota.setUsageForTest(alice.username, Quota.gib(96));
+    downloads.holds(ALICE_SCGI, [{ infoHash: A, started: true, complete: false }]);
+    await guard.execute();
+    downloads.holds(ALICE_SCGI, [
+      { infoHash: A, started: false, complete: false },
+      { infoHash: B, started: true, complete: false },
+    ]);
+
+    await guard.execute();
+
+    expect(notifications.published).toEqual([
+      {
+        type: 'DownloadsPausedForFullSpace',
+        username: 'alice',
+        paused: 1,
+        usedBytes: Quota.gib(96).toBytes(),
+        allowanceBytes: Quota.gib(100).toBytes(),
+      },
+    ]);
   });
 
   it('should_go_on_with_the_others_when_a_member_rtorrent_does_not_answer', async () => {
