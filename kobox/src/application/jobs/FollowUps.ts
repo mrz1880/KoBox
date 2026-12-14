@@ -278,6 +278,7 @@ export function followUpsOf(completed: CompletedJob): readonly FollowUp[] {
     case 'send-mails':
     case 'index-media':
     case 'restart-stalled-hash-checks':
+    case 'pause-downloads-when-full':
     case 'restart-service':
     case 'capture-service-log':
     case 'check-package-updates':

@@ -64,6 +64,7 @@ describe('job contract', () => {
     'apply-package-updates',
     'index-media',
     'restart-stalled-hash-checks',
+    'pause-downloads-when-full',
       'apply-ipset',
       'set-fair-use-override',
       'render-rutorrent-users',

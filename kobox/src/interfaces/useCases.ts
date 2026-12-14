@@ -83,17 +83,20 @@ import { RemoveSshKey, SetSshKey } from '../application/user/SetSshKey.js';
 import { SampleDiskUsage } from '../application/user/SampleDiskUsage.js';
 import { CleanUpSpace } from '../application/space/CleanUpSpace.js';
 import { TakeCleanupSnapshot } from '../application/space/TakeCleanupSnapshot.js';
-import type { SpaceMailerDeps } from '../application/space/SpaceMailer.js';
+import { SpaceMailer, type SpaceMailerDeps } from '../application/space/SpaceMailer.js';
 import { RestartStalledHashChecks } from '../application/torrent/RestartStalledHashChecks.js';
 import { WatchMemberSpace } from '../application/space/WatchMemberSpace.js';
 import { SetAutomaticCleanup } from '../application/space/SetAutomaticCleanup.js';
+import { PauseDownloadsWhenFull } from '../application/space/PauseDownloadsWhenFull.js';
 import { SetOwnSeedRule } from '../application/space/SetOwnSeedRule.js';
 import { SetSeedRule } from '../application/space/SetSeedRule.js';
 import type { JobQueuePort } from '../application/jobs/JobQueuePort.js';
 import type {
   CleanupReportRepository,
   CleanupSnapshotRepository,
+  MemberDownloadsPort,
   MemberTorrentsPort,
+  PausedDownloadRepository,
   SeedRuleRepository,
   SpacePreferenceRepository,
   TorrentDataPort,
@@ -265,6 +268,8 @@ export interface SpaceUseCaseDeps {
   // where the hourly pass queues an automatic cleanup
   readonly queue: Pick<JobQueuePort, 'enqueue'>;
   readonly mail: SpaceMailerDeps;
+  readonly downloads: MemberDownloadsPort;
+  readonly pausedDownloads: PausedDownloadRepository;
   readonly clock: () => string;
 }
 
@@ -277,6 +282,7 @@ export interface SpaceUseCases {
   readonly setAutomaticCleanup: SetAutomaticCleanup;
   readonly setSeedRule: SetSeedRule;
   readonly setOwnSeedRule: SetOwnSeedRule;
+  readonly pauseDownloadsWhenFull: PauseDownloadsWhenFull;
 }
 
 export function buildSpaceUseCases(deps: SpaceUseCaseDeps): SpaceUseCases {
@@ -288,6 +294,11 @@ export function buildSpaceUseCases(deps: SpaceUseCaseDeps): SpaceUseCases {
     setAutomaticCleanup: new SetAutomaticCleanup(deps),
     setSeedRule: new SetSeedRule(deps),
     setOwnSeedRule: new SetOwnSeedRule(deps),
+    pauseDownloadsWhenFull: new PauseDownloadsWhenFull({
+      ...deps,
+      paused: deps.pausedDownloads,
+      mailer: new SpaceMailer(deps.mail),
+    }),
   };
 }
 

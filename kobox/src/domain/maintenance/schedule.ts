@@ -46,6 +46,9 @@ export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
   // rTorrent 0.9.8 can leave a download waiting in a hash queue where nothing
   // is checked; the second pass that still sees it there restarts it
   entry('*/10 * * * *', 'restart-stalled-hash-checks'),
+  // rTorrent writing past a member's allowance is killed within seconds and
+  // restarted only to be killed again: a full space has its downloads paused
+  entry('*/2 * * * *', 'pause-downloads-when-full'),
 ];
 
 // When a subcommand runs, as the table above has it.

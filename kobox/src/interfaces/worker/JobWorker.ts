@@ -22,6 +22,7 @@ import { BlocklistSource } from '../../domain/tracker/BlocklistSource.js';
 import { Quota } from '../../domain/user/Quota.js';
 import type { PasswordOpenerPort } from '../../domain/user/ports.js';
 import type { Logger } from '../../infrastructure/logging/logger.js';
+import { fullSpaceWarnings } from '../fullSpaceWarnings.js';
 import { stalledHashCheckWarnings } from '../stalledHashCheckWarnings.js';
 import { diskUsagePassWarnings } from '../diskUsagePassWarnings.js';
 import { Username } from '../../domain/user/Username.js';
@@ -406,6 +407,13 @@ export class JobWorker {
       case 'restart-stalled-hash-checks': {
         const pass = await this.deps.torrents.restartStalledHashChecks.execute();
         for (const warning of stalledHashCheckWarnings(pass)) {
+          this.deps.logger.warn(warning.context, warning.message);
+        }
+        return job;
+      }
+      case 'pause-downloads-when-full': {
+        const pass = await this.deps.space.pauseDownloadsWhenFull.execute();
+        for (const warning of fullSpaceWarnings(pass)) {
           this.deps.logger.warn(warning.context, warning.message);
         }
         return job;

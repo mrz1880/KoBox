@@ -286,6 +286,7 @@ describe.skipIf(!onDebianAsRoot)('E2E: maintenance keeps the installed box alive
         'check-package-updates',
         'send-pending-transfers',
         'restart-stalled-hash-checks',
+        'pause-downloads-when-full',
       ]) {
         expect(counts.get(type)?.pending, type).toBe(1);
       }

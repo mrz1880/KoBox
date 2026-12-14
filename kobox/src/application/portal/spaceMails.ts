@@ -1,6 +1,7 @@
 import type { OutboxMailDraft } from '../maintenance/MailOutboxPort.js';
 import type { Language, LanguageValue } from '../../domain/portal/Language.js';
 import type { CleanupReport } from '../../domain/space/CleanupReport.js';
+import { QuotaPressure } from '../../domain/space/QuotaPressure.js';
 import type { Quota } from '../../domain/user/Quota.js';
 import { mailLanguageOf } from './mailLanguage.js';
 
@@ -188,5 +189,69 @@ export function automaticCleanupMail(input: {
     recipient: input.recipient,
     subject: text.subject,
     body: text.lines(input, language).join('\n'),
+  };
+}
+
+export interface DownloadsPausedFacts {
+  readonly username: string;
+  readonly used: Quota;
+  readonly allowance: Quota;
+  readonly paused: number;
+  readonly url: string;
+}
+
+interface DownloadsPausedText {
+  readonly subject: string;
+  readonly lines: (facts: DownloadsPausedFacts, language: MailLanguage) => readonly string[];
+}
+
+const DOWNLOADS_PAUSED: Record<MailLanguage, DownloadsPausedText> = {
+  fr: {
+    subject: 'Ta seedbox est pleine, tes téléchargements sont en pause',
+    lines: (facts, language) => [
+      `Bonjour ${facts.username},`,
+      '',
+      `Ta seedbox est pleine : tu utilises ${String(percentOf(facts.used, facts.allowance))} % de ton espace (${inGib(facts.used, language)} sur ${inGib(facts.allowance, language)}).`,
+      facts.paused === 1
+        ? 'Pour que rTorrent ne plante pas, KoBox a mis en pause ton téléchargement en cours.'
+        : `Pour que rTorrent ne plante pas, KoBox a mis en pause tes ${String(facts.paused)} téléchargements en cours.`,
+      'Tes torrents terminés continuent de partager.',
+      '',
+      `Ils reprendront tout seuls dès que ton espace repassera sous ${String(QuotaPressure.criticalPercent())} %. Pour faire de la place, choisis ce que tu peux supprimer ici :`,
+      '',
+      facts.url,
+    ],
+  },
+  en: {
+    subject: 'Your seedbox is full, your downloads are paused',
+    lines: (facts, language) => [
+      `Hello ${facts.username},`,
+      '',
+      `Your seedbox is full: you are using ${String(percentOf(facts.used, facts.allowance))} % of your space (${inGib(facts.used, language)} of ${inGib(facts.allowance, language)}).`,
+      facts.paused === 1
+        ? 'So that rTorrent does not crash, KoBox paused your 1 running download.'
+        : `So that rTorrent does not crash, KoBox paused your ${String(facts.paused)} running downloads.`,
+      'Your finished torrents keep seeding.',
+      '',
+      `They start again on their own once your space is back under ${String(QuotaPressure.criticalPercent())} %. To make room, pick what you can delete here:`,
+      '',
+      facts.url,
+    ],
+  },
+};
+
+// Told when KoBox first pauses a member's downloads because their space is
+// full: what stopped, what goes on, and what brings the downloads back.
+export function downloadsPausedMail(input: {
+  readonly recipient: string;
+  readonly language: Language | undefined;
+  readonly facts: DownloadsPausedFacts;
+}): OutboxMailDraft {
+  const language = mailLanguageOf(input.language);
+  const text = DOWNLOADS_PAUSED[language];
+  return {
+    recipient: input.recipient,
+    subject: text.subject,
+    body: text.lines(input.facts, language).join('\n'),
   };
 }

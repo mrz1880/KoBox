@@ -161,6 +161,7 @@ import { ProcessSocketHealthProbe } from '../infrastructure/system/ProcessSocket
 import { NoopQuotaAdapter, QuotaAdapter } from '../infrastructure/system/QuotaAdapter.js';
 import { RtorrentConfigAdapter } from '../infrastructure/system/RtorrentConfigAdapter.js';
 import { SysctlAdapter } from '../infrastructure/system/SysctlAdapter.js';
+import { SqlitePausedDownloadRepository } from '../infrastructure/persistence/SqlitePausedDownloadRepository.js';
 import { SqliteStalledHashCheckRepository } from '../infrastructure/persistence/SqliteStalledHashCheckRepository.js';
 import { ScgiRtorrentControlAdapter } from '../infrastructure/system/ScgiRtorrentControlAdapter.js';
 import { SftpAdapter } from '../infrastructure/system/SftpAdapter.js';
@@ -796,6 +797,8 @@ export function buildContainer(name: string): Container {
     queue,
     // a member hears about their space in their language, with a link to it
     mail: { users: repo, credentials, address: portalAddress(db), outbox },
+    downloads: rtorrentControl,
+    pausedDownloads: new SqlitePausedDownloadRepository(db),
     clock: nowStamp,
   });
   const useCases = buildUseCases({
