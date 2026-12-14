@@ -1,6 +1,7 @@
 import type { AutomaticCleanup } from './AutomaticCleanup.js';
 import type { CleanupTiming } from './CleanupTiming.js';
 import type { CleanupCandidate } from './CleanupCandidate.js';
+import type { DownloadState } from './DownloadPause.js';
 import type { CleanupReport, CleanupTrigger } from './CleanupReport.js';
 import type { FinishedTorrent } from './FinishedTorrent.js';
 import type { BoxSeedRule, SeedRule } from './SeedRule.js';
@@ -83,4 +84,20 @@ export interface SpacePreferenceRepository {
   recordWarned(username: Username, warned: boolean): Promise<void>;
   findSeedRule(username: Username): Promise<SeedRuleChoice>;
   chooseSeedRule(username: Username, choice: SeedRuleChoice): Promise<void>;
+}
+
+// What the space guard needs from a member's rTorrent: every download with
+// whether it runs and whether its data is complete, and a way to pause one
+// and start it again. A pause must hold over a restart of rTorrent.
+export interface MemberDownloadsPort {
+  listDownloads(scgiPort: ScgiPort): Promise<readonly DownloadState[]>;
+  pause(scgiPort: ScgiPort, infoHash: InfoHash): Promise<void>;
+  resume(scgiPort: ScgiPort, infoHash: InfoHash): Promise<void>;
+}
+
+// The downloads KoBox paused for each member because their space was full,
+// replaced as a whole by every pass.
+export interface PausedDownloadRepository {
+  find(username: Username): Promise<readonly InfoHash[]>;
+  replace(username: Username, paused: readonly InfoHash[]): Promise<void>;
 }

@@ -540,3 +540,14 @@ export const stalledHashChecks = sqliteTable(
   },
   (table) => [unique().on(table.username, table.infoHash)],
 );
+
+// The downloads KoBox paused because their member's space was full, replaced
+// as a whole by every pass: only these are started again once there is room.
+export const pausedDownloads = sqliteTable(
+  'paused_downloads',
+  {
+    username: text('username').notNull(),
+    infoHash: text('info_hash').notNull(),
+  },
+  (table) => [unique().on(table.username, table.infoHash)],
+);
