@@ -448,6 +448,49 @@ describe('ScgiRtorrentControlAdapter', () => {
     ]);
   });
 
+  it('should_read_whether_each_download_runs_and_whether_its_data_is_complete', async () => {
+    const value = (inner: string): string => `<value>${inner}</value>`;
+    const row = (hash: string, state: number, complete: number): string =>
+      value(
+        `<array><data>${value(`<string>${hash}</string>`)}${value(`<i8>${String(state)}</i8>`)}${value(`<i8>${String(complete)}</i8>`)}</data></array>`,
+      );
+    reply =
+      'Status: 200 OK\r\nContent-Type: text/xml\r\n\r\n' +
+      '<?xml version="1.0"?><methodResponse><params><param>' +
+      value(`<array><data>${row('A'.repeat(40), 1, 0)}${row('B'.repeat(40), 1, 1)}${row('C'.repeat(40), 0, 0)}${row('not-a-hash', 1, 0)}</data></array>`) +
+      '</param></params></methodResponse>';
+    const adapter = new ScgiRtorrentControlAdapter();
+
+    const downloads = await adapter.listDownloads(ScgiPort.parse(port));
+
+    expect(received[0]).toContain('<string>main</string>');
+    expect(received[0]).toContain('<string>d.state=</string>');
+    expect(received[0]).toContain('<string>d.complete=</string>');
+    expect(downloads).toEqual([
+      { infoHash: InfoHash.parse('A'.repeat(40)), started: true, complete: false },
+      { infoHash: InfoHash.parse('B'.repeat(40)), started: true, complete: true },
+      { infoHash: InfoHash.parse('C'.repeat(40)), started: false, complete: false },
+    ]);
+  });
+
+  // a pause or a resume lost to a crash before rTorrent's next session save
+  // would come back the other way at its restart
+  it.each([
+    ['pause', 'd.stop'],
+    ['resume', 'd.start'],
+  ] as const)('should_%s_a_download_and_save_its_session_at_once', async (action, method) => {
+    const adapter = new ScgiRtorrentControlAdapter();
+    const hash = InfoHash.parse('a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6a7b8c9d0');
+
+    await adapter[action](ScgiPort.parse(port), hash);
+
+    expect(received.map((call) => /<methodName>([^<]+)</.exec(call)?.[1])).toEqual([
+      method,
+      'd.save_full_session',
+    ]);
+    expect(received[1]).toContain(`<string>${hash.value}</string>`);
+  });
+
   describe('listFinished', () => {
     const firstHash = 'A1B2C3D4E5F6A7B8C9D0A1B2C3D4E5F6A7B8C9D0';
     const secondHash = 'B1B2C3D4E5F6A7B8C9D0A1B2C3D4E5F6A7B8C9D0';

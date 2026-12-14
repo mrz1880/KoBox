@@ -7,7 +7,7 @@ const FILLING_FROM = 0.8;
 const CRITICAL_FROM = 0.9;
 // From this share there is no room left to download into: a member's rTorrent
 // writing past the allowance is killed by the kernel, and restarted only to be
-// killed again.
+// killed again, so their downloads are paused before it gets there
 const FULL_FROM = 0.95;
 
 // How close a member is to their allowance: under the filling line, between
