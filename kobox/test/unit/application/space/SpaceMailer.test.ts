@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { SpaceMailer } from '../../../../src/application/space/SpaceMailer.js';
 import { Language } from '../../../../src/domain/portal/Language.js';
+import { CleanupReport } from '../../../../src/domain/space/CleanupReport.js';
 import { Quota } from '../../../../src/domain/user/Quota.js';
 import type { SeedboxUser } from '../../../../src/domain/user/SeedboxUser.js';
 import { InMemoryMailOutbox } from '../../../../src/infrastructure/persistence/InMemoryMailOutbox.js';
@@ -54,5 +55,25 @@ describe('SpaceMailer, downloads paused for a full space', () => {
     expect(mail?.subject).toBe('Your seedbox is full, your downloads are paused');
     expect(mail?.body).toContain('KoBox paused your 1 running download');
     expect(mail?.body).toContain('once your space is back under 90 %');
+  });
+});
+
+describe('SpaceMailer, a cleanup KoBox ran past the critical line', () => {
+  const report = CleanupReport.of({ deleted: [], skipped: [], at: AT, trigger: 'automatic' });
+
+  it('should_name_the_line_the_space_went_past', async () => {
+    await mailer.automaticCleanup(alice.username, report);
+
+    const [mail] = await outbox.listRecent(10);
+    expect(mail?.body).toContain('Ta seedbox avait dépassé 90 % de ton espace.');
+  });
+
+  it('should_name_the_line_the_space_went_past_in_english', async () => {
+    await credentials.save({ username: alice.username, role: 'user', language: Language.en }, AT);
+
+    await mailer.automaticCleanup(alice.username, report);
+
+    const [mail] = await outbox.listRecent(10);
+    expect(mail?.body).toContain('Your seedbox went past 90 % of your space.');
   });
 });
