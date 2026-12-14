@@ -32,7 +32,10 @@ describe('SCHEDULED_JOBS', () => {
     // rTorrent 0.9.8 can leave a download in a stalled hash queue: restarted
     // at the second pass that sees it, so within twenty minutes
     expect(bySubcommand.get('restart-stalled-hash-checks')?.schedule.value).toBe('*/10 * * * *');
-    expect(await scheduledJobs()).toHaveLength(11);
+    // a full space kills rTorrent within seconds: its downloads are paused
+    // within two minutes of crossing the line
+    expect(bySubcommand.get('pause-downloads-when-full')?.schedule.value).toBe('*/2 * * * *');
+    expect(await scheduledJobs()).toHaveLength(12);
   });
 
   it('should_only_reference_shell_safe_kobox_subcommands', async () => {

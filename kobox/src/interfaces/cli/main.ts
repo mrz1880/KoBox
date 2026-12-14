@@ -674,6 +674,20 @@ program
   });
 
 program
+  .command('pause-downloads-when-full')
+  .description('pause the downloads of a member whose space is full (cron entry point)')
+  .action(async () => {
+    const c = container();
+    const id = await c.queue.enqueueUnique(buildJob.pauseDownloadsWhenFull());
+    await done(
+      c,
+      id === undefined
+        ? 'pause-downloads-when-full already pending'
+        : `job ${String(id)} enqueued: pause-downloads-when-full`,
+    );
+  });
+
+program
   .command('run-speedtest')
   .description('measure what the link can carry (saturates it: an admin action, never scheduled)')
   .action(async () => {

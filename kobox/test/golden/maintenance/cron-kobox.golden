@@ -15,3 +15,4 @@ PATH=/usr/sbin:/usr/bin:/sbin:/bin
 40 5 * * * root systemd-cat -t kobox-cron --stderr-priority=warning /usr/local/bin/kobox check-package-updates
 5 * * * * root systemd-cat -t kobox-cron --stderr-priority=warning /usr/local/bin/kobox send-pending-transfers
 */10 * * * * root systemd-cat -t kobox-cron --stderr-priority=warning /usr/local/bin/kobox restart-stalled-hash-checks
+*/2 * * * * root systemd-cat -t kobox-cron --stderr-priority=warning /usr/local/bin/kobox pause-downloads-when-full

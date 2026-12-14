@@ -55,6 +55,8 @@ import { FakeAnnouncerSink } from '../../../src/infrastructure/system/fakes/Fake
 import { FakeNotifications } from '../../../src/infrastructure/system/fakes/FakeNotifications.js';
 import { FakeQuota } from '../../../src/infrastructure/system/fakes/FakeQuota.js';
 import { FakeServiceRestarts } from '../../../src/infrastructure/system/fakes/FakeServiceRestarts.js';
+import { FakeMemberDownloads } from '../../../src/infrastructure/system/fakes/FakeMemberDownloads.js';
+import { InMemoryPausedDownloadRepository } from '../../../src/infrastructure/persistence/InMemoryPausedDownloadRepository.js';
 import { FakeVolume } from '../../../src/infrastructure/system/fakes/FakeVolume.js';
 import { FakeInstallHost } from '../../../src/infrastructure/system/fakes/FakeInstallHost.js';
 import { FakeQuotaGauges } from '../../../src/infrastructure/system/fakes/FakeQuotaGauges.js';
@@ -205,6 +207,7 @@ interface World {
   syncTransfers: InMemorySyncTransferRepository;
   memberTorrents: FakeMemberTorrents;
   hashQueue: FakeHashQueue;
+  memberDownloads: FakeMemberDownloads;
   cleanupReports: InMemoryCleanupReportRepository;
   spacePreferences: InMemorySpacePreferenceRepository;
   seedRule: InMemorySeedRuleRepository;
@@ -295,6 +298,7 @@ beforeEach(() => {
   const syncTransfers = new InMemorySyncTransferRepository();
   const diskSamples = new InMemoryDiskUsageRepository();
   const memberTorrents = new FakeMemberTorrents();
+  const memberDownloads = new FakeMemberDownloads();
   const cleanupReports = new InMemoryCleanupReportRepository();
   const queue = new InMemoryJobQueue();
   const spacePreferences = new InMemorySpacePreferenceRepository();
@@ -322,6 +326,8 @@ beforeEach(() => {
       address: { baseUrl: () => Promise.resolve('https://box.example.org') },
       outbox,
     },
+    downloads: memberDownloads,
+    pausedDownloads: new InMemoryPausedDownloadRepository(),
     clock: () => '2026-07-25 10:00:00',
   });
   const useCases = buildUseCases({
@@ -571,6 +577,7 @@ beforeEach(() => {
     syncTransfers,
     memberTorrents,
     hashQueue,
+    memberDownloads,
     cleanupReports,
     spacePreferences,
     seedRule,
@@ -1412,6 +1419,35 @@ describe('space jobs', () => {
         message: 'hash queue stalled: download restarted',
       },
     ]);
+  });
+
+  // seen on 2026-12-14: a member's rTorrent killed for writing past a full
+  // space every twenty seconds
+  it('should_pause_and_log_the_downloads_of_a_member_whose_space_is_full', async () => {
+    await enqueueCreateAlice();
+    await world.worker.drain();
+    const instance = await world.instances.findByUsername(alice);
+    if (instance === undefined) {
+      throw new Error('alice was not given an rTorrent');
+    }
+    // the same usage the hourly pass reads as past the critical line, and past
+    // the full one too
+    world.quota.setUsageForTest(alice, Quota.gib(400));
+    const running = InfoHash.parse('f'.repeat(40));
+    world.memberDownloads.holds(instance.scgiPort.value, [
+      { infoHash: running, started: true, complete: false },
+    ]);
+    await world.queue.enqueue(parseJob('pause-downloads-when-full', {}));
+
+    await world.worker.drain();
+
+    expect(world.memberDownloads.paused).toEqual([
+      { scgiPort: instance.scgiPort.value, infoHash: running.value },
+    ]);
+    expect(world.warnings).toContainEqual({
+      context: { username: 'alice', downloads: '1' },
+      message: 'space full: downloads paused',
+    });
   });
 
   it('should_log_a_member_whose_cleanup_list_could_not_be_refreshed', async () => {

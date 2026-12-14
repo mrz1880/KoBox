@@ -72,6 +72,7 @@ export const JOB_TYPES = [
   'apply-package-updates',
   'index-media',
   'restart-stalled-hash-checks',
+  'pause-downloads-when-full',
   'apply-ipset',
   'set-fair-use-override',
   'render-rutorrent-users',
@@ -291,6 +292,9 @@ export const jobPayloadSchemas = {
   'index-media': z.strictObject({}),
   // restart what each member's rTorrent left in a stalled hash queue
   'restart-stalled-hash-checks': z.strictObject({}),
+  // pause the downloads of each member whose space is full, resume them once
+  // there is room again
+  'pause-downloads-when-full': z.strictObject({}),
   'apply-ipset': z.strictObject({}),
   // per-user fair-use budget override: absent = untouched, null = clear,
   // number = set (bits/s for the bandwidth fields)

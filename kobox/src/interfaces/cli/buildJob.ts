@@ -228,6 +228,10 @@ export const buildJob = {
   restartStalledHashChecks(): Job {
     return parseJob('restart-stalled-hash-checks', {});
   },
+
+  pauseDownloadsWhenFull(): Job {
+    return parseJob('pause-downloads-when-full', {});
+  },
   captureServiceLog(input: { service: string }): Job {
     return parseJob('capture-service-log', input);
   },

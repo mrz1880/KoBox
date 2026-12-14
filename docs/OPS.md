@@ -27,6 +27,7 @@ result.
 | `40 5` | `kobox check-package-updates` | (new: the check only, never the upgrade) |
 | `5 *` | `kobox send-pending-transfers` | each member's sync crontab line |
 | `*/10` | `kobox restart-stalled-hash-checks` | (new: see "A download stuck Queued") |
+| `*/2` | `kobox pause-downloads-when-full` | (new: see "A member whose space is full") |
 
 Gone by design: the `MySB_jobs_check` watchdog (systemd `Restart=` supervises
 cron and the worker), per-user rtorrent status loops (systemd units), LetsEncrypt
@@ -431,6 +432,27 @@ member does from ruTorrent. The worker logs each one as
 `hash queue stalled: download restarted` with the member and the info hash:
 every line is a clue to the cause, so look for them before deciding the net can
 go.
+
+### A member whose space is full
+
+A member's rTorrent that writes past their allowance is killed by the kernel
+(SIGBUS), restarted by systemd, and killed again a few seconds later. Seen on
+2026-12-14: seven seasons added at once filled a member's space and their
+rTorrent restarted more than two hundred times in an hour.
+
+`kobox pause-downloads-when-full` (every two minutes) reads each member's
+usage. From 95 % of their allowance it pauses every download still running
+(`d.stop`, then `d.save_full_session` so the pause survives a crash); finished
+torrents keep seeding. The member gets one mail saying so, with the link to
+their cleanup page. Back under 90 %, only the downloads KoBox paused are started
+again; between the two lines nothing moves. The worker logs
+`space full: downloads paused` and
+`space back under the critical line: downloads resumed` with the member.
+
+If rTorrent still crash-loops, the alert mail says so: the fair-use pass counts
+a restart by systemd within the last ten minutes as unhealthy, and names a
+full space when it finds one. Restarting does not help; freeing space or raising
+the allowance does.
 
 ### Connecting an app (Sonarr, Radarr, a script)
 

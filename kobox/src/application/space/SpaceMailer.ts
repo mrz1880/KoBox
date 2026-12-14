@@ -1,6 +1,6 @@
 import type { MailOutboxPort } from '../maintenance/MailOutboxPort.js';
 import type { PortalAddressPort } from '../portal/PasswordLinks.js';
-import { automaticCleanupMail, spaceRunningOutMail } from '../portal/spaceMails.js';
+import { automaticCleanupMail, downloadsPausedMail, spaceRunningOutMail } from '../portal/spaceMails.js';
 import type { PortalCredentialsPort } from '../../domain/portal/ports.js';
 import type { CleanupReport } from '../../domain/space/CleanupReport.js';
 import type { UserRepository } from '../../domain/user/ports.js';
@@ -36,6 +36,25 @@ export class SpaceMailer {
         recipient: member.recipient,
         language: member.language,
         facts: { username: username.value, ...space, url: member.url },
+      }),
+      at,
+    );
+  }
+
+  async downloadsPaused(
+    username: Username,
+    facts: { readonly used: Quota; readonly allowance: Quota; readonly paused: number },
+    at: string,
+  ): Promise<void> {
+    const member = await this.memberNamed(username);
+    if (member === undefined) {
+      return;
+    }
+    await this.deps.outbox.enqueue(
+      downloadsPausedMail({
+        recipient: member.recipient,
+        language: member.language,
+        facts: { username: username.value, ...facts, url: member.url },
       }),
       at,
     );

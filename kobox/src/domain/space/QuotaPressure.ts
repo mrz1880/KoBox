@@ -7,8 +7,9 @@ const FILLING_FROM = 0.8;
 const CRITICAL_FROM = 0.9;
 // From this share there is no room left to download into: a member's rTorrent
 // writing past the allowance is killed by the kernel, and restarted only to be
-// killed again, so their downloads are paused before it gets there
+// killed again, so their downloads are paused before it gets there.
 const FULL_FROM = 0.95;
+const WHOLE_PERCENT = 100;
 
 // How close a member is to their allowance: under the filling line, between
 // the two lines, or past the critical one.
@@ -29,6 +30,11 @@ export const QuotaPressure = {
       return 'critical';
     }
     return reaches(used, QuotaPressure.targetUsage(allowance)) ? 'filling' : 'relaxed';
+  },
+
+  // The critical line as a whole percent, for the words that name it.
+  criticalPercent(): number {
+    return Math.round(CRITICAL_FROM * WHOLE_PERCENT);
   },
 
   isFull(used: Quota, allowance: Quota): boolean {
