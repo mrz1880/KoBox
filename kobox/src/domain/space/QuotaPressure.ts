@@ -5,6 +5,10 @@ const FILLING_FROM = 0.8;
 // From this share rTorrent is close to failing to write: the member gets a
 // mail, or the cleanup runs on its own if they opted in.
 const CRITICAL_FROM = 0.9;
+// From this share there is no room left to download into: a member's rTorrent
+// writing past the allowance is killed by the kernel, and restarted only to be
+// killed again.
+const FULL_FROM = 0.95;
 
 // How close a member is to their allowance: under the filling line, between
 // the two lines, or past the critical one.
@@ -25,6 +29,10 @@ export const QuotaPressure = {
       return 'critical';
     }
     return reaches(used, QuotaPressure.targetUsage(allowance)) ? 'filling' : 'relaxed';
+  },
+
+  isFull(used: Quota, allowance: Quota): boolean {
+    return reaches(used, shareOf(allowance, FULL_FROM));
   },
 
   // The usage a cleanup brings a member back to: the line where filling starts.

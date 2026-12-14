@@ -6,6 +6,7 @@ import type { Bandwidth } from './Bandwidth.js';
 import type { DynDnsHost } from './DynDnsHost.js';
 import type { FairUseOverrides } from './FairUsePolicy.js';
 import type { SecurityEvent } from './events.js';
+import type { ServiceRestarts } from './ServiceRestarts.js';
 import type { VpnClientMaterial, VpnServerPaths } from './vpn.js';
 
 // 'unchanged': on-disk rules already match — no restore ran (idempotence).
@@ -150,4 +151,10 @@ export interface VpnPkiProvisionPort {
 // a pretext to make a new pair.
 export interface HostKeyPairPort {
   ensurePair(): Promise<void>;
+}
+
+// How systemd has been restarting a member's rTorrent on its own: a crash
+// loop answers between two crashes, so the socket alone cannot tell it.
+export interface ServiceRestartsPort {
+  restartsOf(username: Username): Promise<ServiceRestarts>;
 }

@@ -17,6 +17,10 @@ export interface ServiceUnhealthy {
   readonly type: 'ServiceUnhealthy';
   readonly username: string;
   readonly detail: string;
+  // how often systemd restarted it on its own, when it keeps crashing
+  readonly restarts?: number;
+  // the member's space, when it was full: what rTorrent ran into
+  readonly fullSpace?: { readonly usedBytes: number; readonly allowanceBytes: number };
 }
 
 export interface UserThrottled {

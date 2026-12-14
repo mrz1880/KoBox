@@ -141,6 +141,40 @@ describe('formatEvent', () => {
     expect(formatted.body).toContain('I-Blocklist/Japan: failing since 2026-10-31 23:00 UTC (timed out after 30 s)');
   });
 
+  it('should_say_a_crashing_rtorrent_ran_out_of_space_and_that_a_restart_will_not_mend_it', () => {
+    const allowance = 400 * 1024 ** 3;
+    const formatted = formatEvent(
+      {
+        type: 'ServiceUnhealthy',
+        username: 'alice',
+        detail: 'rtorrent keeps crashing',
+        restarts: 224,
+        fullSpace: { usedBytes: allowance, allowanceBytes: allowance },
+      },
+      context,
+    );
+
+    expect(formatted.title).toBe('[box.example.org] rTorrent keeps crashing for alice');
+    expect(formatted.body).toContain('systemd restarted it on its own 224 times');
+    expect(formatted.body).toContain('Their space is full: 400 GiB used of 400 GiB.');
+    expect(formatted.body).toContain(
+      'What to do: Restarting it will not help. Free some of their space, or raise their allowance on their page.',
+    );
+    expect(formatted.body).toContain('https://box.example.org/admin/users/alice');
+  });
+
+  it('should_send_an_admin_to_the_log_of_an_rtorrent_crashing_with_room_left', () => {
+    const formatted = formatEvent(
+      { type: 'ServiceUnhealthy', username: 'alice', detail: 'rtorrent keeps crashing', restarts: 3 },
+      context,
+    );
+
+    expect(formatted.body).toContain('systemd restarted it on its own 3 times');
+    expect(formatted.body).toContain(
+      'What to do: Read its log on the health page: restarting it by hand will not stop a crash it keeps running into.',
+    );
+  });
+
   it('should_describe_a_throttle_with_its_rate', () => {
     const formatted = formatEvent(
       { type: 'UserThrottled', username: 'user-h', rateBps: 5_000_000 },

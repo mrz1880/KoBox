@@ -7,6 +7,7 @@ import {
 } from '../../../../src/domain/security/FairUseEvaluator.js';
 import { FairUsePolicy } from '../../../../src/domain/security/FairUsePolicy.js';
 import { ConnectionRate, EgressRate } from '../../../../src/domain/security/Rates.js';
+import { Quota } from '../../../../src/domain/user/Quota.js';
 import { Username } from '../../../../src/domain/user/Username.js';
 
 const budget = FairUsePolicy.of({
@@ -28,7 +29,7 @@ function evaluate(overrides: Partial<EvaluationInput>): ReturnType<typeof FairUs
     budget,
     level: 'none',
     healthState: 'healthy',
-    serviceHealthy: true,
+    service: { socketAnswers: true },
     ...overrides,
   });
 }
@@ -106,24 +107,61 @@ describe('FairUseEvaluator — the frozen graduated response', () => {
       budget,
       level: 'none',
       healthState: 'healthy',
-      serviceHealthy: true,
+      service: { socketAnswers: true },
     });
     expect(decision.nextLevel).toBe('none');
     expect(decision.events).toEqual([]);
   });
 
   it('should_emit_service_unhealthy_only_on_the_transition', () => {
-    const first = evaluate({ serviceHealthy: false });
+    const first = evaluate({ service: { socketAnswers: false } });
     expect(first.nextHealthState).toBe('unhealthy');
     expect(first.events).toEqual([
       { type: 'ServiceUnhealthy', username: 'alice', detail: 'rtorrent socket unreachable' },
     ]);
 
-    const second = evaluate({ serviceHealthy: false, healthState: 'unhealthy' });
+    const second = evaluate({ service: { socketAnswers: false }, healthState: 'unhealthy' });
     expect(second.events).toEqual([]); // already known — no spam
 
-    const recovered = evaluate({ serviceHealthy: true, healthState: 'unhealthy' });
+    const recovered = evaluate({ service: { socketAnswers: true }, healthState: 'unhealthy' });
     expect(recovered.nextHealthState).toBe('healthy');
+  });
+
+  it('should_call_a_service_still_crashing_unhealthy_although_its_socket_answers', () => {
+    const decision = evaluate({ service: { socketAnswers: true, crashLoopRestarts: 224 } });
+
+    expect(decision.nextHealthState).toBe('unhealthy');
+    expect(decision.events).toEqual([
+      { type: 'ServiceUnhealthy', username: 'alice', detail: 'rtorrent keeps crashing', restarts: 224 },
+    ]);
+  });
+
+  it('should_name_a_full_space_as_what_an_unhealthy_service_ran_into', () => {
+    const decision = evaluate({
+      service: {
+        socketAnswers: false,
+        space: { used: Quota.gib(400), allowance: Quota.gib(400) },
+      },
+    });
+
+    expect(decision.events).toEqual([
+      {
+        type: 'ServiceUnhealthy',
+        username: 'alice',
+        detail: 'rtorrent socket unreachable',
+        fullSpace: { usedBytes: Quota.gib(400).toBytes(), allowanceBytes: Quota.gib(400).toBytes() },
+      },
+    ]);
+  });
+
+  it('should_leave_a_space_with_room_out_of_an_unhealthy_service', () => {
+    const decision = evaluate({
+      service: { socketAnswers: false, space: { used: Quota.gib(200), allowance: Quota.gib(400) } },
+    });
+
+    expect(decision.events).toEqual([
+      { type: 'ServiceUnhealthy', username: 'alice', detail: 'rtorrent socket unreachable' },
+    ]);
   });
 
   it('suspension_is_not_an_expressible_action_it_stays_manual', () => {
