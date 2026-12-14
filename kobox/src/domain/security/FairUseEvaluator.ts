@@ -1,3 +1,5 @@
+import { QuotaPressure } from '../space/QuotaPressure.js';
+import type { Quota } from '../user/Quota.js';
 import type { Username } from '../user/Username.js';
 import type { ResourceBudget } from './FairUsePolicy.js';
 import type { ConnectionRate, EgressRate } from './Rates.js';
@@ -17,7 +19,17 @@ export interface EvaluationInput {
   readonly budget: ResourceBudget;
   readonly level: FairUseLevel;
   readonly healthState: UserHealthState;
-  readonly serviceHealthy: boolean;
+  readonly service: ServiceCondition;
+}
+
+// What the pass saw of a member's rTorrent. Between two crashes it answers
+// for a few seconds, so an answering socket alone does not make it healthy.
+export interface ServiceCondition {
+  readonly socketAnswers: boolean;
+  // the restarts systemd made on its own, when it is still restarting it
+  readonly crashLoopRestarts?: number;
+  // what the member's space held, when the pass read it
+  readonly space?: { readonly used: Quota; readonly allowance: Quota };
 }
 
 export interface EvaluationDecision {
@@ -83,15 +95,31 @@ export const FairUseEvaluator = {
       events.push({ type: 'FairUseRecovered', username: username.value });
     }
 
-    const nextHealthState: UserHealthState = input.serviceHealthy ? 'healthy' : 'unhealthy';
-    if (!input.serviceHealthy && input.healthState === 'healthy') {
+    const { service } = input;
+    const crashing = service.crashLoopRestarts !== undefined;
+    const healthy = service.socketAnswers && !crashing;
+    const nextHealthState: UserHealthState = healthy ? 'healthy' : 'unhealthy';
+    if (!healthy && input.healthState === 'healthy') {
       events.push({
         type: 'ServiceUnhealthy',
         username: username.value,
-        detail: 'rtorrent socket unreachable',
+        detail: crashing ? 'rtorrent keeps crashing' : 'rtorrent socket unreachable',
+        ...(crashing && { restarts: service.crashLoopRestarts }),
+        ...fullSpaceOf(service.space),
       });
     }
 
     return { nextLevel, nextHealthState, events, actions };
   },
 };
+
+// A full space is named in the alert: it is what kills rTorrent, and what a
+// restart cannot mend. A space with room left says nothing about the failure.
+function fullSpaceOf(
+  space: ServiceCondition['space'],
+): { fullSpace: { usedBytes: number; allowanceBytes: number } } | Record<string, never> {
+  if (space === undefined || !QuotaPressure.isFull(space.used, space.allowance)) {
+    return {};
+  }
+  return { fullSpace: { usedBytes: space.used.toBytes(), allowanceBytes: space.allowance.toBytes() } };
+}

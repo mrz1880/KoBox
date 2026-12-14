@@ -149,6 +149,7 @@ import type {
   SecurityNotificationPort,
   ShapingPort,
   SshAuthLogPort,
+  ServiceRestartsPort,
   UsageMeterPort,
   UserIdentityPort,
   VpnPkiPort,
@@ -476,6 +477,8 @@ export interface SecurityUseCaseDeps {
   readonly authLog: SshAuthLogPort;
   readonly shaping: ShapingPort;
   readonly health: HealthProbePort;
+  readonly restarts: ServiceRestartsPort;
+  readonly quota: Pick<QuotaPort, 'getUsage'>;
   readonly policy: FairUsePolicy;
   readonly notifications: SecurityNotificationPort;
   readonly settings: SecuritySettings;

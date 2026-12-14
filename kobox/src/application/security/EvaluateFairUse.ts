@@ -1,18 +1,19 @@
 import { messageOf } from '../../domain/shared/errorMessage.js';
-import { FairUseEvaluator } from '../../domain/security/FairUseEvaluator.js';
+import { FairUseEvaluator, type ServiceCondition } from '../../domain/security/FairUseEvaluator.js';
 import type { FairUsePolicy, ResourceBudget } from '../../domain/security/FairUsePolicy.js';
 import { ConnectionRate, EgressRate } from '../../domain/security/Rates.js';
 import type {
   FairUseRepository,
   SecurityNotificationPort,
   ShapingPort,
+  ServiceRestartsPort,
   UsageCounter,
   UsageMeterPort,
   SshAuthLogPort,
   UserIdentityPort,
 } from '../../domain/security/ports.js';
 import type { SecurityEvent } from '../../domain/security/events.js';
-import type { HealthProbePort, UserRepository } from '../../domain/user/ports.js';
+import type { HealthProbePort, QuotaPort, UserRepository } from '../../domain/user/ports.js';
 import type { SeedboxUser } from '../../domain/user/SeedboxUser.js';
 import type { Username } from '../../domain/user/Username.js';
 
@@ -32,6 +33,8 @@ interface Deps {
   readonly identity: UserIdentityPort;
   readonly shaping: ShapingPort;
   readonly health: HealthProbePort;
+  readonly restarts: ServiceRestartsPort;
+  readonly quota: Pick<QuotaPort, 'getUsage'>;
   readonly notifications: SecurityNotificationPort;
   readonly policy: FairUsePolicy;
 }
@@ -131,7 +134,7 @@ export class EvaluateFairUse {
     };
     budget: ResourceBudget;
   }> {
-    const { fairUse, authLog, health } = this.deps;
+    const { fairUse, authLog } = this.deps;
     const username = user.username;
 
     const sample = await fairUse.lastSample(username);
@@ -154,7 +157,7 @@ export class EvaluateFairUse {
     }
 
     const authCount = await authLog.countAcceptedPublickey(username, AUTH_WINDOW_MINUTES);
-    const socket = await health.checkSocket('127.0.0.1', user.scgiPort.value);
+    const service = await this.serviceOf(user, now);
     const state = await fairUse.getState(username);
     const budget = this.deps.policy.budgetFor(await fairUse.overridesFor(username));
 
@@ -165,7 +168,7 @@ export class EvaluateFairUse {
       budget,
       level: state.level,
       healthState: state.healthState,
-      serviceHealthy: socket.state === 'healthy',
+      service,
     });
 
     if (decision.nextLevel !== state.level || decision.nextHealthState !== state.healthState) {
@@ -176,5 +179,22 @@ export class EvaluateFairUse {
       );
     }
     return { decision, budget };
+  }
+
+  // What the member's rTorrent looks like: its socket, whether systemd keeps
+  // restarting it, and, once either says it is unwell, what their space holds.
+  private async serviceOf(user: SeedboxUser, now: string): Promise<ServiceCondition> {
+    const socket = await this.deps.health.checkSocket('127.0.0.1', user.scgiPort.value);
+    const restarts = await this.deps.restarts.restartsOf(user.username);
+    const looping = restarts.loopingAt(now);
+    const condition: ServiceCondition = {
+      socketAnswers: socket.state === 'healthy',
+      ...(looping && { crashLoopRestarts: restarts.automatic }),
+    };
+    if (condition.socketAnswers && !looping) {
+      return condition;
+    }
+    const used = await this.deps.quota.getUsage(user.username);
+    return { ...condition, space: { used, allowance: user.quota } };
   }
 }

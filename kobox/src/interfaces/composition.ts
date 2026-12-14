@@ -920,6 +920,8 @@ export function buildContainer(name: string): Container {
     authLog: new JournaldSshAuthAdapter(runner),
     shaping: new TcShapingAdapter(runner, process.env.KOBOX_WAN_IF ?? 'eth0'),
     health: healthProbe,
+    restarts: services,
+    quota,
     policy: fairUsePolicy(),
     notifications,
     settings,

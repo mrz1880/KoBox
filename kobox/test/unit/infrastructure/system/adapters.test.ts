@@ -184,6 +184,31 @@ describe('SftpAdapter', () => {
 });
 
 describe('SystemdServiceControlAdapter', () => {
+  it('should_read_how_systemd_has_been_restarting_the_rtorrent_unit', async () => {
+    const runner = new RecordingRunner();
+    // 2026-12-14 16:17:44 UTC
+    runner.onCommand('systemctl', { stdout: 'NRestarts=262\nActiveEnterTimestamp=@1797265064\n' });
+    const adapter = new SystemdServiceControlAdapter(runner);
+
+    const restarts = await adapter.restartsOf(alice);
+
+    expect(runner.argvOf('systemctl')).toEqual([
+      'show', 'rtorrent-alice', '-p', 'NRestarts', '-p', 'ActiveEnterTimestamp', '--timestamp=unix',
+    ]);
+    expect(restarts.automatic).toBe(262);
+    expect(restarts.loopingAt('2026-12-14 16:18:00')).toBe(true);
+    expect(restarts.loopingAt('2026-12-14 16:28:00')).toBe(false);
+  });
+
+  it('should_read_a_unit_that_never_started_as_never_crashing', async () => {
+    const runner = new RecordingRunner();
+    runner.onCommand('systemctl', { stdout: 'NRestarts=0\nActiveEnterTimestamp=\n' });
+
+    const restarts = await new SystemdServiceControlAdapter(runner).restartsOf(alice);
+
+    expect(restarts.loopingAt('2026-12-14 16:18:00')).toBe(false);
+  });
+
   it('should_drive_the_per_user_rtorrent_unit', async () => {
     const runner = new RecordingRunner();
     const adapter = new SystemdServiceControlAdapter(runner);

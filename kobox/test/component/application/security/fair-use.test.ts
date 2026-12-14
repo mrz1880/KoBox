@@ -4,10 +4,13 @@ import { Bandwidth } from '../../../../src/domain/security/Bandwidth.js';
 import { FairUsePolicy } from '../../../../src/domain/security/FairUsePolicy.js';
 import type { SecurityEvent } from '../../../../src/domain/security/events.js';
 import type { FairUseState } from '../../../../src/domain/security/ports.js';
+import { Quota } from '../../../../src/domain/user/Quota.js';
 import { Username } from '../../../../src/domain/user/Username.js';
 import { InMemoryFairUseRepository } from '../../../../src/infrastructure/persistence/InMemoryFairUseRepository.js';
 import { InMemoryUserRepository } from '../../../../src/infrastructure/persistence/InMemoryUserRepository.js';
 import { FakeHealthProbe } from '../../../../src/infrastructure/system/fakes/FakeHealthProbe.js';
+import { FakeQuota } from '../../../../src/infrastructure/system/fakes/FakeQuota.js';
+import { FakeServiceRestarts } from '../../../../src/infrastructure/system/fakes/FakeServiceRestarts.js';
 import { FakeShaping } from '../../../../src/infrastructure/system/fakes/FakeShaping.js';
 import { FakeSshAuthLog } from '../../../../src/infrastructure/system/fakes/FakeSshAuthLog.js';
 import { FakeUsageMeter } from '../../../../src/infrastructure/system/fakes/FakeUsageMeter.js';
@@ -38,6 +41,8 @@ let authLog: FakeSshAuthLog;
 let identity: FakeUserIdentity;
 let shaping: FakeShaping;
 let health: FakeHealthProbe;
+let restarts: FakeServiceRestarts;
+let quota: FakeQuota;
 let notifications: RecordingSecurityNotifications;
 let useCase: EvaluateFairUse;
 
@@ -49,6 +54,8 @@ beforeEach(async () => {
   identity = new FakeUserIdentity();
   shaping = new FakeShaping();
   health = new FakeHealthProbe();
+  restarts = new FakeServiceRestarts();
+  quota = new FakeQuota();
   notifications = new RecordingSecurityNotifications();
   useCase = new EvaluateFairUse({
     users,
@@ -58,10 +65,12 @@ beforeEach(async () => {
     identity,
     shaping,
     health,
+    restarts,
+    quota,
     notifications,
     policy,
   });
-  await users.save(aUser().build());
+  await users.save(aUser().withQuota(Quota.gib(400)).build());
   identity.setUid('alice', 1001);
 });
 
@@ -164,7 +173,7 @@ describe('EvaluateFairUse — the user-h scenario end-to-end', () => {
       },
     };
     const isolated = new EvaluateFairUse({
-      users, fairUse, meter, authLog: failingAuthLog, identity, shaping, health,
+      users, fairUse, meter, authLog: failingAuthLog, identity, shaping, health, restarts, quota,
       notifications, policy,
     });
 
@@ -207,6 +216,34 @@ describe('EvaluateFairUse — the user-h scenario end-to-end', () => {
 
     const unhealthy = notifications.published.filter((e) => e.type === 'ServiceUnhealthy');
     expect(unhealthy).toHaveLength(1);
+  });
+
+  it('should_report_a_crash_loop_once_although_rtorrent_answers_between_two_crashes', async () => {
+    restarts.crashing(alice, { automatic: 220, lastStartedAt: '2026-07-24 09:59:40' });
+    await useCase.execute({ now: '2026-07-24 10:00:00' });
+    restarts.crashing(alice, { automatic: 224, lastStartedAt: '2026-07-24 10:04:50' });
+    await useCase.execute({ now: '2026-07-24 10:05:00' });
+
+    expect(notifications.published).toEqual([
+      { type: 'ServiceUnhealthy', username: 'alice', detail: 'rtorrent keeps crashing', restarts: 220 },
+    ]);
+  });
+
+  it('should_name_the_full_space_an_unhealthy_rtorrent_ran_into', async () => {
+    restarts.crashing(alice, { automatic: 3, lastStartedAt: '2026-07-24 09:59:40' });
+    quota.setUsageForTest(alice, Quota.gib(400));
+
+    await useCase.execute({ now: '2026-07-24 10:00:00' });
+
+    expect(notifications.published).toEqual([
+      {
+        type: 'ServiceUnhealthy',
+        username: 'alice',
+        detail: 'rtorrent keeps crashing',
+        restarts: 3,
+        fullSpace: { usedBytes: Quota.gib(400).toBytes(), allowanceBytes: Quota.gib(400).toBytes() },
+      },
+    ]);
   });
 
   it('should_honor_per_user_overrides', async () => {
@@ -306,7 +343,7 @@ describe('EvaluateFairUse report and audit trail', () => {
         Promise.reject(new Error('journal unreadable')),
     };
     const broken = new EvaluateFairUse({
-      users, fairUse, meter, authLog: brokenAuthLog, identity, shaping, health,
+      users, fairUse, meter, authLog: brokenAuthLog, identity, shaping, health, restarts, quota,
       notifications, policy,
     });
 
@@ -338,7 +375,8 @@ describe('EvaluateFairUse report and audit trail', () => {
     // every quiet run would make that time a lie
     const recording = new StateWriteRecordingRepository();
     const quiet = new EvaluateFairUse({
-      users, fairUse: recording, meter, authLog, identity, shaping, health, notifications, policy,
+      users, fairUse: recording, meter, authLog, identity, shaping, health, restarts, quota,
+      notifications, policy,
     });
 
     await quiet.execute({ now: '2026-07-24 10:00:00' });

@@ -54,6 +54,7 @@ import { FakeTrackerCert } from '../../../src/infrastructure/system/fakes/FakeTr
 import { FakeAnnouncerSink } from '../../../src/infrastructure/system/fakes/FakeAnnouncerSink.js';
 import { FakeNotifications } from '../../../src/infrastructure/system/fakes/FakeNotifications.js';
 import { FakeQuota } from '../../../src/infrastructure/system/fakes/FakeQuota.js';
+import { FakeServiceRestarts } from '../../../src/infrastructure/system/fakes/FakeServiceRestarts.js';
 import { FakeVolume } from '../../../src/infrastructure/system/fakes/FakeVolume.js';
 import { FakeInstallHost } from '../../../src/infrastructure/system/fakes/FakeInstallHost.js';
 import { FakeQuotaGauges } from '../../../src/infrastructure/system/fakes/FakeQuotaGauges.js';
@@ -455,6 +456,8 @@ beforeEach(() => {
       checkSocket: (host, port) =>
         Promise.resolve({ name: `${host}:${String(port)}`, state: 'healthy' as const }),
     },
+    restarts: new FakeServiceRestarts(),
+    quota,
     policy: FairUsePolicy.of({
       sustainedEgress: Bandwidth.mbit(50),
       maxAuthPerHour: 30,

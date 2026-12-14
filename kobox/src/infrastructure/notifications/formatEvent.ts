@@ -1,4 +1,4 @@
-import type { SecurityEvent } from '../../domain/security/events.js';
+import type { SecurityEvent, ServiceUnhealthy } from '../../domain/security/events.js';
 import type { TrackerEvent } from '../../domain/tracker/events.js';
 import type { UserEvent } from '../../domain/user/events.js';
 
@@ -39,6 +39,52 @@ function mbit(bps: number): string {
 
 function member(username: string): string {
   return `/admin/users/${username}`;
+}
+
+function gib(bytes: number): string {
+  return `${String(Math.round(bytes / 1024 ** 3))} GiB`;
+}
+
+// What stopped a member's rTorrent, and so what an admin can do about it: a
+// full space and a crash loop are both beyond a restart.
+function serviceUnhealthyNotice(event: ServiceUnhealthy): Notice {
+  const { username, restarts, fullSpace } = event;
+  const facts = [
+    restarts === undefined
+      ? event.detail
+      : `rTorrent for ${username} keeps crashing: systemd restarted it on its own ${String(restarts)} times.`,
+    ...(fullSpace === undefined
+      ? []
+      : [
+          `Their space is full: ${gib(fullSpace.usedBytes)} used of ${gib(fullSpace.allowanceBytes)}.`,
+          'rTorrent is killed each time it writes past their allowance.',
+        ]),
+  ];
+  if (fullSpace !== undefined) {
+    return {
+      title: `rTorrent keeps crashing for ${username}`,
+      facts,
+      todo: 'Restarting it will not help. Free some of their space, or raise their allowance on their page.',
+      page: member(username),
+      priority: 'high',
+    };
+  }
+  if (restarts !== undefined) {
+    return {
+      title: `rTorrent keeps crashing for ${username}`,
+      facts,
+      todo: 'Read its log on the health page: restarting it by hand will not stop a crash it keeps running into.',
+      page: '/admin/health',
+      priority: 'high',
+    };
+  }
+  return {
+    title: `Service unhealthy for ${username}`,
+    facts,
+    todo: 'Restart it from the health page or the member page; the service log is there too.',
+    page: '/admin/health',
+    priority: 'high',
+  };
 }
 
 // One message per event type, and no default: a new event that arrives here
@@ -174,13 +220,7 @@ function noticeOf(event: AnyDomainEvent): Notice {
         priority: 'high',
       };
     case 'ServiceUnhealthy':
-      return {
-        title: `Service unhealthy for ${event.username}`,
-        facts: [event.detail],
-        todo: 'Restart it from the health page or the member page; the service log is there too.',
-        page: '/admin/health',
-        priority: 'high',
-      };
+      return serviceUnhealthyNotice(event);
     case 'UserThrottled':
       return {
         title: `${event.username} auto-throttled`,

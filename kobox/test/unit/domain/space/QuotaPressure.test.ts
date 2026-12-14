@@ -22,3 +22,13 @@ describe('QuotaPressure', () => {
     expect(QuotaPressure.targetUsage(Quota.gib(100)).toGib()).toBe(80);
   });
 });
+
+describe('QuotaPressure, a space with no room left to download into', () => {
+  it.each([
+    [94, false],
+    [95, true],
+    [100, true],
+  ])('should_tell_whether_%s_gib_used_of_100_is_full', (usedGib, full) => {
+    expect(QuotaPressure.isFull(Quota.gib(usedGib), Quota.gib(100))).toBe(full);
+  });
+});
