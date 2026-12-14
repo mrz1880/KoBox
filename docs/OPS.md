@@ -444,7 +444,8 @@ rTorrent restarted more than two hundred times in an hour.
 usage. From 95 % of their allowance it pauses every download still running
 (`d.stop`, then `d.save_full_session` so the pause survives a crash); finished
 torrents keep seeding. The member gets one mail saying so, with the link to
-their cleanup page. Back under 90 %, only the downloads KoBox paused are started
+their cleanup page, and the admins one notice (`Downloads paused for <member>:
+space full`) with the member's usage. Back under 90 %, only the downloads KoBox paused are started
 again; between the two lines nothing moves. The worker logs
 `space full: downloads paused` and
 `space back under the critical line: downloads resumed` with the member.

@@ -1,8 +1,10 @@
 import type { SecurityEvent, ServiceUnhealthy } from '../../domain/security/events.js';
+import type { DownloadsPausedForFullSpace, SpaceEvent } from '../../domain/space/events.js';
+import { QuotaPressure } from '../../domain/space/QuotaPressure.js';
 import type { TrackerEvent } from '../../domain/tracker/events.js';
 import type { UserEvent } from '../../domain/user/events.js';
 
-export type AnyDomainEvent = UserEvent | TrackerEvent | SecurityEvent;
+export type AnyDomainEvent = UserEvent | TrackerEvent | SecurityEvent | SpaceEvent;
 
 export interface FormattedEvent {
   readonly title: string;
@@ -84,6 +86,25 @@ function serviceUnhealthyNotice(event: ServiceUnhealthy): Notice {
     todo: 'Restart it from the health page or the member page; the service log is there too.',
     page: '/admin/health',
     priority: 'high',
+  };
+}
+
+// KoBox stopped a full member's downloads before rTorrent got killed for
+// writing past the allowance: nothing is broken, so it waits for the admin
+// rather than paging them.
+function downloadsPausedNotice(event: DownloadsPausedForFullSpace): Notice {
+  const { username, paused } = event;
+  const downloads = paused === 1 ? '1 download' : `${String(paused)} downloads`;
+  return {
+    title: `Downloads paused for ${username}: space full`,
+    facts: [
+      `KoBox paused ${downloads} of ${username}; their finished torrents keep seeding.`,
+      `Their space is full: ${gib(event.usedBytes)} used of ${gib(event.allowanceBytes)}.`,
+      'They were mailed, with the link to their cleanup page.',
+    ],
+    todo: `Nothing if they clean up: their downloads start again once they are back under ${String(QuotaPressure.criticalPercent())} %. Raise their allowance on their page if they need more room.`,
+    page: member(username),
+    priority: 'default',
   };
 }
 
@@ -221,6 +242,8 @@ function noticeOf(event: AnyDomainEvent): Notice {
       };
     case 'ServiceUnhealthy':
       return serviceUnhealthyNotice(event);
+    case 'DownloadsPausedForFullSpace':
+      return downloadsPausedNotice(event);
     case 'UserThrottled':
       return {
         title: `${event.username} auto-throttled`,

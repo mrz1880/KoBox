@@ -208,6 +208,7 @@ interface World {
   memberTorrents: FakeMemberTorrents;
   hashQueue: FakeHashQueue;
   memberDownloads: FakeMemberDownloads;
+  notifications: FakeNotifications;
   cleanupReports: InMemoryCleanupReportRepository;
   spacePreferences: InMemorySpacePreferenceRepository;
   seedRule: InMemorySeedRuleRepository;
@@ -328,6 +329,7 @@ beforeEach(() => {
     },
     downloads: memberDownloads,
     pausedDownloads: new InMemoryPausedDownloadRepository(),
+    notifications,
     clock: () => '2026-07-25 10:00:00',
   });
   const useCases = buildUseCases({
@@ -578,6 +580,7 @@ beforeEach(() => {
     memberTorrents,
     hashQueue,
     memberDownloads,
+    notifications,
     cleanupReports,
     spacePreferences,
     seedRule,
@@ -1448,6 +1451,9 @@ describe('space jobs', () => {
       context: { username: 'alice', downloads: '1' },
       message: 'space full: downloads paused',
     });
+    expect(world.notifications.published).toContainEqual(
+      expect.objectContaining({ type: 'DownloadsPausedForFullSpace', username: 'alice', paused: 1 }),
+    );
   });
 
   it('should_log_a_member_whose_cleanup_list_could_not_be_refreshed', async () => {

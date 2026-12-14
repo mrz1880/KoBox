@@ -2,6 +2,7 @@ import type { AutomaticCleanup } from './AutomaticCleanup.js';
 import type { CleanupTiming } from './CleanupTiming.js';
 import type { CleanupCandidate } from './CleanupCandidate.js';
 import type { DownloadState } from './DownloadPause.js';
+import type { SpaceEvent } from './events.js';
 import type { CleanupReport, CleanupTrigger } from './CleanupReport.js';
 import type { FinishedTorrent } from './FinishedTorrent.js';
 import type { BoxSeedRule, SeedRule } from './SeedRule.js';
@@ -9,6 +10,11 @@ import type { SeedRuleChoice } from './SeedRuleChoice.js';
 import type { InfoHash } from '../torrent/InfoHash.js';
 import type { ScgiPort } from '../user/Port.js';
 import type { Username } from '../user/Username.js';
+
+// Tells the admins what the space context did that they may have to act on.
+export interface SpaceNotificationPort {
+  notify(event: SpaceEvent): Promise<void>;
+}
 
 // What the space context needs from a member's rTorrent: the torrents whose
 // data is complete, with what they take and what they gave back, and a way to
