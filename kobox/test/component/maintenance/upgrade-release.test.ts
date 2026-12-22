@@ -19,11 +19,13 @@ const NOW = '2026-07-25 10:00:00';
 
 class FakeGit implements GitPort {
   fetched = 0;
+  readonly fetchedRefs: string[] = [];
   refs = new Map<string, string>([['v2.0.0', SHA]]);
   readonly worktrees = new Map<string, string>();
 
-  fetch(): Promise<void> {
+  fetch(_repo: string, ref: string): Promise<void> {
     this.fetched += 1;
+    this.fetchedRefs.push(ref);
     return Promise.resolve();
   }
 
@@ -396,6 +398,16 @@ describe('UpgradeRelease edges', () => {
 
     expect(w.git.fetched).toBe(0);
     expect(w.host.current).toBe(STAGED_PATH);
+  });
+
+  it('should_fetch_the_ref_it_was_asked_to_stage', async () => {
+    // the remote is asked for the ref itself, so a sha pinned from a branch
+    // the box clone does not follow still arrives
+    const w = world();
+
+    await w.upgrade.execute({ to: 'v2.0.0', now: NOW });
+
+    expect(w.git.fetchedRefs).toEqual(['v2.0.0']);
   });
 
   it('should_fetch_when_offline_is_explicitly_off', async () => {

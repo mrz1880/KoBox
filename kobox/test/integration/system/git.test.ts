@@ -50,9 +50,25 @@ describe('GitAdapter (real git, scratch repos only)', () => {
     sh(repo, ['tag', 'v3.0.0']); // created upstream AFTER the clone
 
     expect(await git.refExists(clone, 'v3.0.0')).toBe(false);
-    await git.fetch(clone);
+    await git.fetch(clone, 'v3.0.0');
     expect(await git.refExists(clone, 'v3.0.0')).toBe(true);
     expect(await git.refExists(clone, 'does-not-exist')).toBe(false);
+  });
+
+  it('should_fetch_a_commit_pinned_by_its_sha_from_a_branch_the_clone_does_not_follow', async () => {
+    // a box clone follows main only: a fix staged on a branch must still be
+    // reachable by its full sha, the way an operator pins a release
+    const narrow = join(dir, 'narrow');
+    execFileSync('git', ['clone', '-q', '--single-branch', '-b', 'main', `file://${repo}`, narrow]);
+    sh(repo, ['config', 'uploadpack.allowReachableSHA1InWant', 'true']); // as GitHub does
+    sh(repo, ['checkout', '-q', '-b', 'fix']);
+    writeFileSync(join(repo, 'file.txt'), 'fix\n');
+    sh(repo, ['commit', '-aqm', 'fix']);
+    const sha = sh(repo, ['rev-parse', 'HEAD']).trim();
+
+    await git.fetch(narrow, sha);
+
+    expect(await git.refExists(narrow, sha)).toBe(true);
   });
 
   it('should_resolve_a_ref_to_its_commit_sha', async () => {
