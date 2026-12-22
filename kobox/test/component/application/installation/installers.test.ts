@@ -47,6 +47,8 @@ interface World {
   readonly hostKeys: FakeHostKeyPair;
   readonly certbot: FakeCertbot;
   readonly nextcloud: RecordingNextcloud;
+  // host and Nextcloud steps in the order they happened, where order matters
+  readonly journal: string[];
   readonly security: SecuritySettings;
   readonly installers: ReadonlyMap<string, ComponentInstaller>;
 }
@@ -110,15 +112,16 @@ function buildWorld(overrides?: {
   speedtestPin?: 'none';
   letsencrypt?: { domain: string; email: string; acmeUrl?: string };
 }): World {
+  const journal: string[] = [];
   const packages = new FakePackages();
-  const host = new FakeInstallHost();
+  const host = new FakeInstallHost(journal);
   const systemd = new FakeSystemd();
   const checks = new FakeConfigChecks();
   const pki = new FakeVpnPki();
   const ipset = new FakeIpset();
   const hostKeys = new FakeHostKeyPair();
   const certbot = new FakeCertbot(host);
-  const nextcloud = new RecordingNextcloud();
+  const nextcloud = new RecordingNextcloud(journal);
   const ctx: InstallerContext = {
     packages,
     nextcloud,
@@ -185,7 +188,7 @@ function buildWorld(overrides?: {
     },
   };
   return {
-    packages, host, systemd, checks, pki, ipset, hostKeys, certbot, nextcloud,
+    packages, host, systemd, checks, pki, ipset, hostKeys, certbot, nextcloud, journal,
     security: ctx.security,
     installers: buildInstallers(ctx),
   };
@@ -818,6 +821,16 @@ describe('rutorrent installer', () => {
     expect(unpinned.host.fetched).toHaveLength(0);
   });
 
+  // a release extracted over the last one kept whatever upstream had dropped;
+  // the members' own settings are the one thing inside it KoBox must carry
+  it('should_install_a_release_as_a_fresh_tree_keeping_the_members_settings', async () => {
+    await installer(world, 'rutorrent').install();
+
+    expect(world.host.replacedTrees).toEqual([
+      expect.objectContaining({ dir: '/var/www/rutorrent', keep: ['conf/users'] }),
+    ]);
+  });
+
   // ruTorrent's plugins have rTorrent or the web server run these: a missing
   // one shows as an error at every load and its plugin stays off
   it('should_install_what_its_plugins_run', async () => {
@@ -908,9 +921,9 @@ describe('rutorrent installer', () => {
 
       await installer(world, 'rutorrent').install();
 
-      // fetched and extracted again, though the pinned release did not change
+      // fetched and installed again, though the pinned release did not change
       expect(world.host.fetched).toHaveLength(2);
-      expect(world.host.extracted).toHaveLength(2);
+      expect(world.host.replacedTrees).toHaveLength(2);
     },
   );
 
@@ -920,7 +933,7 @@ describe('rutorrent installer', () => {
     expect(world.host.fetched).toEqual([
       ['https://releases.example.net/rutorrent-4.3.9.tar.gz', 'a'.repeat(64)],
     ]);
-    expect(world.host.extracted).toHaveLength(1);
+    expect(world.host.replacedTrees).toHaveLength(1);
     // ruTorrent's own config.php holds every default its plugins read
     // ($throttleMaxSpeed, $do_diagnostic...): KoBox writes only its overrides,
     // in the file that config.php loads last
@@ -1004,8 +1017,8 @@ describe('speedtest installer', () => {
     const outcome = await installer(world, 'speedtest').install();
 
     expect(outcome.state).toBe('installed');
-    // the tarball is fetched then extracted; the binary lives in its own dir
-    expect(world.host.extracted).toContainEqual([
+    // the tarball is fetched then installed as a fresh dir of its own
+    expect(world.host.replacedTrees.map(({ archive, dir }) => [archive, dir])).toContainEqual([
       '/var/tmp/kobox/librespeed-cli.tar.gz',
       '/usr/local/lib/kobox-speedtest',
     ]);
@@ -1077,7 +1090,10 @@ describe('nextcloud installer', () => {
 
     expect(outcome.state).toBe('installed');
     expect(pinned.host.fetched).toContainEqual(['https://example.net/user_saml.tar.gz', 'e'.repeat(64)]);
-    expect(pinned.host.extracted.map(([, dest]) => dest)).toContain('/var/www/nextcloud/apps/user_saml');
+    // a fresh tree too: the 8.4 to 8.6 upgrade extracted over itself left a file behind
+    expect(pinned.host.replacedTrees).toContainEqual(
+      expect.objectContaining({ dir: '/var/www/nextcloud/apps/user_saml', keep: [] }),
+    );
     expect(pinned.nextcloud.enabledApps).toContain('user_saml');
     // the name nginx alone sets, from the portal session
     expect(pinned.nextcloud.portalSignIn).toBe('KOBOX_PORTAL_USER');
@@ -1134,6 +1150,54 @@ describe('nextcloud installer', () => {
     expect(pinned.nextcloud.systemValues.get('skeletondirectory')).toBe('');
     expect(pinned.nextcloud.systemValues.get('templatedirectory')).toBe('');
     expect(pinned.nextcloud.disabledApps).toContain('app_api');
+  });
+
+  // 35.0.2 to 35.0.4 by hand: extracted over the old tree, Nextcloud stopped on
+  // a migration the new release no longer ships, and nothing ran occ upgrade
+  it('should_move_an_installed_nextcloud_to_a_new_release_inside_a_maintenance_window', async () => {
+    const pinned = buildWorld({
+      nextcloud: { url: 'https://example.net/nc.tar.bz2', sha256: 'd'.repeat(64), adminPassword: 'chosen-by-the-operator' },
+    });
+    await installer(pinned, 'nextcloud').install();
+    await pinned.host.apply([
+      { path: '/var/lib/kobox/nextcloud.release-sha256', content: `${'c'.repeat(64)}\n`, mode: '0644', owner: 'root', group: 'root' },
+    ]);
+    pinned.journal.length = 0;
+
+    await installer(pinned, 'nextcloud').install();
+
+    expect(pinned.journal).toEqual([
+      'copy /var/lib/nextcloud/data/owncloud.db /var/backups/kobox/nextcloud-before-upgrade.db',
+      'nextcloud maintenance on',
+      'replace /var/www/nextcloud keeping config/config.php,apps/user_saml',
+      'nextcloud upgrade',
+      'nextcloud maintenance off',
+    ]);
+  });
+
+  it('should_leave_the_previous_release_serving_when_its_upgrade_fails', async () => {
+    const pinned = buildWorld({
+      nextcloud: { url: 'https://example.net/nc.tar.bz2', sha256: 'd'.repeat(64), adminPassword: 'chosen-by-the-operator' },
+    });
+    await installer(pinned, 'nextcloud').install();
+    await pinned.host.apply([
+      { path: '/var/lib/kobox/nextcloud.release-sha256', content: `${'c'.repeat(64)}\n`, mode: '0644', owner: 'root', group: 'root' },
+    ]);
+    pinned.nextcloud.failUpgrade = true;
+    pinned.journal.length = 0;
+
+    await expect(installer(pinned, 'nextcloud').install()).rejects.toThrow('occ upgrade failed');
+
+    // a failed upgrade may have migrated half the database: the copy taken
+    // before it goes back with the previous tree
+    expect(pinned.journal.slice(-4)).toEqual([
+      'nextcloud upgrade',
+      'copy /var/backups/kobox/nextcloud-before-upgrade.db /var/lib/nextcloud/data/owncloud.db',
+      'restore /var/www/nextcloud',
+      'nextcloud maintenance off',
+    ]);
+    // the release that failed is not recorded: the next run tries it again
+    expect(pinned.host.contentAt('/var/lib/kobox/nextcloud.release-sha256')).toBe(`${'c'.repeat(64)}\n`);
   });
 
   // Nextcloud checks its tree file by file: a marker of ours inside it made
@@ -1461,7 +1525,9 @@ describe('rutorrent installer: the vendored release', () => {
       'ARTIFACT:https://releases.example.net/rutorrent-4.3.9.tar.gz',
     );
     expect(world.host.dirs.get('/var/www/rutorrent')).toBe('0755');
-    expect(world.host.extracted).toEqual([['/var/tmp/kobox/rutorrent.tar.gz', '/var/www/rutorrent']]);
+    expect(world.host.replacedTrees.map(({ archive, dir }) => [archive, dir])).toEqual([
+      ['/var/tmp/kobox/rutorrent.tar.gz', '/var/www/rutorrent'],
+    ]);
     expect(world.host.fileAt('/var/www/rutorrent/.kobox-artifact-sha256')).toEqual({
       path: '/var/www/rutorrent/.kobox-artifact-sha256',
       content: `${'a'.repeat(64)}\n`,
@@ -1531,7 +1597,10 @@ describe('nextcloud installer: the release and its site', () => {
       'ARTIFACT:https://example.net/nc.tar.bz2',
     );
     expect(pinned.host.dirs.get('/var/www/nextcloud')).toBe('0755');
-    expect(pinned.host.extracted).toContainEqual(['/var/tmp/kobox/nextcloud.tar.bz2', '/var/www/nextcloud']);
+    expect(pinned.host.replacedTrees.map(({ archive, dir }) => [archive, dir])).toContainEqual([
+      '/var/tmp/kobox/nextcloud.tar.bz2',
+      '/var/www/nextcloud',
+    ]);
     expect(pinned.host.fileAt('/var/lib/kobox/nextcloud.release-sha256')).toEqual({
       path: '/var/lib/kobox/nextcloud.release-sha256',
       content: `${'d'.repeat(64)}\n`,
@@ -1630,10 +1699,12 @@ describe('nextcloud installer: the release and its site', () => {
       'ARTIFACT:https://example.net/user_saml.tar.gz',
     );
     expect(pinned.host.dirs.get('/var/www/nextcloud/apps/user_saml')).toBe('0755');
-    expect(pinned.host.extracted).toContainEqual([
+    expect(pinned.host.replacedTrees.map(({ archive, dir }) => [archive, dir])).toContainEqual([
       '/var/tmp/kobox/user_saml.tar.gz',
       '/var/www/nextcloud/apps/user_saml',
     ]);
+    // a tree left beside it would sit in Nextcloud's apps folder, read as an app
+    expect(pinned.journal).toContain('remove /var/www/nextcloud/apps/user_saml.previous');
     expect(pinned.host.fileAt('/var/lib/kobox/user_saml.release-sha256')).toEqual({
       path: '/var/lib/kobox/user_saml.release-sha256',
       content: `${'e'.repeat(64)}\n`,
