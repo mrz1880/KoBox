@@ -584,6 +584,15 @@ program
     await done(c, `job ${String(id)} enqueued: render-fail2ban`);
   });
 
+program
+  .command('render-nfs-exports')
+  .description("re-render the members' NFS home exports and reload when changed")
+  .action(async () => {
+    const c = container();
+    const id = await c.queue.enqueue(buildJob.renderNfsExports());
+    await done(c, `job ${String(id)} enqueued: render-nfs-exports`);
+  });
+
 function userHostnameCommand(name: 'add-user-hostname' | 'remove-user-hostname'): void {
   program
     .command(name)

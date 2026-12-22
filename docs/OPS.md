@@ -830,7 +830,9 @@ tunnel, pinned by a `client-config-dir` file per tunnel (the servers run with
 `ccd-exclusive`, so a certificate with no address is refused). Their home is
 exported read-write to those three addresses only, `all_squash` to their own
 uid and gid. The firewall accepts NFS (rpcbind 111, nfsd 2049, mountd pinned on
-32767) and Samba (445) from the tunnel subnets.
+32767) and Samba (445) from the tunnel subnets. The exports follow every member
+created or removed; `kobox render-nfs-exports` renders them on demand, after a
+release that changes what they are made of.
 
 A member's declared address is trusted for every port, NFS included, but it is
 never an NFS client: NFS v3 is clear text and authorised by source IP alone, so
