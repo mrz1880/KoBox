@@ -302,19 +302,19 @@ const cases: readonly (readonly [string, CompletedJob, readonly FollowUp[]])[] =
     [],
   ],
   [
-    'a member address added: the four places it lives',
+    'a member address added: the three places it lives',
     { type: 'add-user-address', payload: address, report: { whitelistDirty: true } },
-    [whitelist, firewall, fail2ban, nfsExports],
+    [whitelist, firewall, fail2ban],
   ],
   [
-    'a member address removed: the four places it lives',
+    'a member address removed: the three places it lives',
     { type: 'remove-user-address', payload: address, report: { whitelistDirty: true } },
-    [whitelist, firewall, fail2ban, nfsExports],
+    [whitelist, firewall, fail2ban],
   ],
   [
-    'a member address that changed no rendering: the NFS exports still',
+    'a member address that changed no rendering: nothing',
     { type: 'add-user-address', payload: address, report: { whitelistDirty: false } },
-    [nfsExports],
+    [],
   ],
   [
     'a hostname added, not resolved yet: nothing',

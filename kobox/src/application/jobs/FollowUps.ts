@@ -234,15 +234,13 @@ export function followUpsOf(completed: CompletedJob): readonly FollowUp[] {
         queueAnother(parseJob('render-blocklist-filters', {})),
         queueAnother(parseJob('apply-ipset', {})),
       );
-    // a member address is rendered in four places: the whitelist, the
-    // firewall trusted rules, fail2ban ignoreip and the NFS home exports
+    // a member address is rendered in three places: the whitelist, the
+    // firewall trusted rules and fail2ban ignoreip. Not the NFS home exports,
+    // which name the tunnel addresses only.
     case 'add-user-address':
     case 'remove-user-address': {
       const dirty = completed.report.whitelistDirty;
-      return [
-        ...staleRenders({ whitelist: dirty, firewall: dirty, fail2ban: dirty }),
-        queueAnother(parseJob('render-nfs-exports', {})),
-      ];
+      return staleRenders({ whitelist: dirty, firewall: dirty, fail2ban: dirty });
     }
     case 'add-user-hostname':
     case 'remove-user-hostname':

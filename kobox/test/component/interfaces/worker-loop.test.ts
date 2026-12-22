@@ -1077,7 +1077,7 @@ describe('security job chains (provision -> firewall)', () => {
     expect(include).toContain('location = /RPC-ALICE');
   });
 
-  it('should_render_nfs_exports_after_creating_a_user_with_a_trusted_address', async () => {
+  it('should_keep_a_trusted_address_out_of_the_nfs_exports', async () => {
     world.identity.setUid('alice', 1001);
     await enqueueCreateAlice();
     await world.worker.drain();
@@ -1087,7 +1087,7 @@ describe('security job chains (provision -> firewall)', () => {
 
     const exports = world.networkFiles.contentAt('/etc/exports.d/kobox.exports');
     const options = 'rw,sync,no_subtree_check,all_squash,anonuid=1001,anongid=1001';
-    expect(exports).toContain(`/home/alice 203.0.113.9(${options})`);
+    expect(exports).not.toContain('203.0.113.9');
     expect(exports).toContain(`/home/alice 10.0.1.2(${options})`);
   });
 
@@ -2000,13 +2000,12 @@ describe('what the worker queues after a job', () => {
     ).toEqual([]);
   });
 
-  it('should_render_the_four_places_a_member_address_lives_after_it_changes', async () => {
+  it('should_render_the_three_places_a_member_address_lives_after_it_changes', async () => {
     await enqueueCreateAlice();
     const refreshes = [
       queued(parseJob('render-whitelist', {})),
       queued(parseJob('apply-firewall', {})),
       queued(parseJob('render-fail2ban', {})),
-      queued(parseJob('render-nfs-exports', {})),
     ];
 
     expect(
