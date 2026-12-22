@@ -69,7 +69,7 @@ export class UpgradeRelease {
   async execute(input: UpgradeInput): Promise<UpgradeReport> {
     const { git, releases, host, backup, settings } = this.deps;
     if (input.offline !== true) {
-      await git.fetch(settings.repoDir);
+      await git.fetch(settings.repoDir, input.to);
     }
     if (!(await git.refExists(settings.repoDir, input.to))) {
       throw new UpgradeError(

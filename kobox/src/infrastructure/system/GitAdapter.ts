@@ -15,8 +15,20 @@ export class GitAdapter implements GitPort {
     return result.stdout.trim();
   }
 
-  async fetch(repoDir: string): Promise<void> {
+  async fetch(repoDir: string, ref: string): Promise<void> {
     await this.git(repoDir, ['fetch', '--tags', '--quiet']);
+    if (await this.refExists(repoDir, ref)) {
+      return;
+    }
+    // A box clone follows main only. Asked by name, the remote hands over a
+    // commit from any branch (GitHub allows a reachable sha). Best effort: a
+    // short sha or a typo fails here, and the caller's existence check then
+    // reports the ref as not found.
+    await this.runner.run({
+      command: 'git',
+      args: ['-C', repoDir, 'fetch', '--quiet', 'origin', ref],
+      timeoutMs: GIT_TIMEOUT_MS,
+    });
   }
 
   async refExists(repoDir: string, ref: string): Promise<boolean> {
