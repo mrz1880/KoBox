@@ -492,6 +492,19 @@ describe.skipIf(!onDebianAsRoot)('E2E: fresh Debian 13 -> bootstrap -> full stac
     }
   });
 
+  it('should_bring_the_exports_back_to_desired_state_on_demand', async () => {
+    // an operator who changed what the exports are made of (a release that
+    // renders them differently) brings the box to it without waiting for a
+    // member to be created or removed
+    const path = '/etc/exports.d/kobox.exports';
+    const rendered = readFileSync(path, 'utf8');
+    writeFileSync(path, '# drifted by hand\n');
+
+    kobox(['render-nfs-exports']);
+
+    await waitFor('exports rendered again', () => readFileSync(path, 'utf8') === rendered);
+  });
+
   it('should_answer_on_the_address_people_type_and_send_plain_http_there', () => {
     // https://box/ on the standard port reaches the portal like :8189 does
     const standard = sh('curl', ['-sk', '-o', '/dev/null', '-w', '%{http_code} %{redirect_url}', 'https://127.0.0.1/']);
