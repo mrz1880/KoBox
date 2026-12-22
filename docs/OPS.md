@@ -179,6 +179,34 @@ kobox install        # re-vendors when the sha differs from the installed marker
 Upgrading ruTorrent later = the same three lines with the new tag inside a
 `kobox upgrade`d release, or standalone via `kobox install`.
 
+### How a new release goes in
+
+A new release of ruTorrent, Nextcloud, its `user_saml` app or speedtest is
+never extracted over the running one. Until 2026-12-22 it was, and whatever
+upstream had dropped stayed behind: Nextcloud 35.0.4 then stopped on a
+migration it no longer ships, and its integrity check listed 275 extra files.
+Now the archive is extracted into `<dir>.next`, the few paths KoBox must carry
+are copied across, and two renames swap it in:
+
+| Component  | Tree                              | Carried over                               |
+|------------|-----------------------------------|--------------------------------------------|
+| ruTorrent  | `/var/www/rutorrent`              | `conf/users` (members' settings)           |
+| Nextcloud  | `/var/www/nextcloud`              | `config/config.php`, `apps/user_saml`      |
+| user_saml  | `/var/www/nextcloud/apps/user_saml` | nothing                                  |
+| speedtest  | `/usr/local/lib/kobox-speedtest`  | nothing                                    |
+
+The files the installer renders inside a tree are written again after the
+swap. The tree that was running stays beside it as `<dir>.previous` until the
+next release (except `user_saml.previous`, removed at once: Nextcloud would read
+it as an app).
+
+An installed Nextcloud is moved inside a maintenance window: its database is
+copied to `/var/backups/kobox/nextcloud-before-upgrade.db`, maintenance mode
+goes on, the tree is swapped, `occ upgrade` runs, maintenance goes off. If
+`occ upgrade` fails, the database copy and `<dir>.previous` are put back,
+maintenance goes off, and the install fails without recording the release, so
+the next run tries again.
+
 ## Pinning Nextcloud
 
 Like ruTorrent, `nextcloud` installs only from a pinned, verified archive, and

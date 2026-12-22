@@ -204,6 +204,9 @@ const NGINX_VHOST = '/etc/nginx/conf.d/kobox.conf';
 const HTPASSWD = '/etc/nginx/kobox.htpasswd';
 const NEXTCLOUD_DIR = '/var/www/nextcloud';
 const NEXTCLOUD_DATA = '/var/lib/nextcloud/data';
+// the SQLite database the install chose, and where an upgrade copies it first
+const NEXTCLOUD_DATABASE = `${NEXTCLOUD_DATA}/owncloud.db`;
+const NEXTCLOUD_DATABASE_BACKUP = '/var/backups/kobox/nextcloud-before-upgrade.db';
 // outside the tree: Nextcloud checks its files one by one, and a file of ours
 // in there failed its integrity check. The old place is read once, then cleared.
 const NEXTCLOUD_MARKER = '/var/lib/kobox/nextcloud.release-sha256';
@@ -211,10 +214,16 @@ const NEXTCLOUD_MARKER_IN_TREE = `${NEXTCLOUD_DIR}/.kobox-artifact-sha256`;
 const NEXTCLOUD_ARCHIVE = '/var/tmp/kobox/nextcloud.tar.bz2';
 const NEXTCLOUD_SSO_APP = 'user_saml';
 const NEXTCLOUD_SSO_DIR = `${NEXTCLOUD_DIR}/apps/${NEXTCLOUD_SSO_APP}`;
+// relative to the tree, carried into each new release: the instance's own
+// configuration, and the one app KoBox vendors that Nextcloud does not ship
+const NEXTCLOUD_KEPT: readonly string[] = ['config/config.php', `apps/${NEXTCLOUD_SSO_APP}`];
 const NEXTCLOUD_SSO_MARKER = '/var/lib/kobox/user_saml.release-sha256';
 const NEXTCLOUD_SSO_MARKER_IN_TREE = `${NEXTCLOUD_SSO_DIR}/.kobox-artifact-sha256`;
 const NEXTCLOUD_SSO_ARCHIVE = '/var/tmp/kobox/user_saml.tar.gz';
 const RUTORRENT_MARKER = `${RUTORRENT_DIR}/.kobox-artifact-sha256`;
+// relative to the tree: each member's ruTorrent settings, rendered by
+// render-rutorrent-users rather than by this installer
+const RUTORRENT_MEMBER_SETTINGS = 'conf/users';
 const RUTORRENT_ARCHIVE = '/var/tmp/kobox/rutorrent.tar.gz';
 const NANOMON_BIN = '/usr/local/bin/nanomon';
 const NANOMON_MARKER = '/etc/kobox/nanomon.sha256';
@@ -500,8 +509,14 @@ class RutorrentInstaller implements ComponentInstaller {
     const overwritten = ownConfig?.includes(MANAGED_MARK) === true;
     if (marker?.trim() !== install.rutorrentSha256 || overwritten) {
       await artifacts.fetchVerified(install.rutorrentUrl, install.rutorrentSha256, RUTORRENT_ARCHIVE);
+      // a fresh tree: what upstream dropped must not survive. The members'
+      // settings are rendered by another job, so they cross over; the files
+      // this installer renders inside the tree are written again below.
+      await host.replaceTree(RUTORRENT_DIR, RUTORRENT_ARCHIVE, 'inside-one-directory', [
+        RUTORRENT_MEMBER_SETTINGS,
+      ]);
+      // the worker's 027 umask would leave the new tree 0750, shut to nginx
       await host.ensureDir(RUTORRENT_DIR, '0755');
-      await host.extractArchive(RUTORRENT_ARCHIVE, RUTORRENT_DIR, 'inside-one-directory');
       await files.apply([
         {
           path: RUTORRENT_MARKER,
@@ -623,8 +638,7 @@ class NextcloudInstaller implements ComponentInstaller {
         install.nextcloudSha256,
         NEXTCLOUD_ARCHIVE,
       );
-      await host.ensureDir(NEXTCLOUD_DIR, '0755');
-      await host.extractArchive(NEXTCLOUD_ARCHIVE, NEXTCLOUD_DIR, 'inside-one-directory');
+      await this.installRelease();
       await files.apply([
         {
           path: NEXTCLOUD_MARKER,
@@ -662,6 +676,38 @@ class NextcloudInstaller implements ComponentInstaller {
     return installed(undefined, signIn);
   }
 
+  // A release goes in as a fresh tree: extracted over the old one, what
+  // upstream dropped stayed behind (35.0.4 then stopped on a migration it no
+  // longer ships). An installed Nextcloud is swapped inside a maintenance
+  // window, its database copied aside first, and brought to the new release
+  // by occ upgrade; if that fails, the previous tree and database serve again.
+  private async installRelease(): Promise<void> {
+    const { host, nextcloud } = this.ctx;
+    const upgrading = await nextcloud.isInstalled();
+    if (upgrading) {
+      await host.copyFile(NEXTCLOUD_DATABASE, NEXTCLOUD_DATABASE_BACKUP);
+      await nextcloud.enterMaintenance();
+    }
+    await host.replaceTree(NEXTCLOUD_DIR, NEXTCLOUD_ARCHIVE, 'inside-one-directory', NEXTCLOUD_KEPT);
+    // the worker's 027 umask would leave the new tree 0750, shut to nginx;
+    // occ upgrade runs as the web server user and writes into the tree
+    await host.ensureDir(NEXTCLOUD_DIR, '0755');
+    await host.chown(NEXTCLOUD_DIR, WEB_SERVER_USER, WEB_SERVER_USER);
+    if (!upgrading) {
+      return;
+    }
+    try {
+      await nextcloud.upgrade();
+    } catch (error) {
+      // the upgrade may have migrated part of the database before failing
+      await host.copyFile(NEXTCLOUD_DATABASE_BACKUP, NEXTCLOUD_DATABASE);
+      await host.restorePreviousTree(NEXTCLOUD_DIR);
+      await nextcloud.leaveMaintenance();
+      throw error;
+    }
+    await nextcloud.leaveMaintenance();
+  }
+
   // A member signed in to the portal opens Nextcloud already signed in, through
   // Nextcloud's SSO app reading the name nginx passes. Without the app pinned,
   // Nextcloud still works and asks for the password: a note, not a failure.
@@ -678,8 +724,13 @@ class NextcloudInstaller implements ComponentInstaller {
         release.sha256,
         NEXTCLOUD_SSO_ARCHIVE,
       );
+      // a fresh tree, like Nextcloud's own: 8.4 to 8.6 extracted over itself
+      // left a file the integrity check reported
+      await host.replaceTree(NEXTCLOUD_SSO_DIR, NEXTCLOUD_SSO_ARCHIVE, 'inside-one-directory', []);
+      // left beside it, the old tree would sit in Nextcloud's apps folder and
+      // be read as an app; Nextcloud's own previous tree carries the rollback
+      await host.removeDir(`${NEXTCLOUD_SSO_DIR}.previous`);
       await host.ensureDir(NEXTCLOUD_SSO_DIR, '0755');
-      await host.extractArchive(NEXTCLOUD_SSO_ARCHIVE, NEXTCLOUD_SSO_DIR, 'inside-one-directory');
       await files.apply([
         {
           path: NEXTCLOUD_SSO_MARKER,
@@ -1186,8 +1237,8 @@ class SpeedtestInstaller implements ComponentInstaller {
       install.speedtestSha256,
       SPEEDTEST_ARCHIVE,
     );
+    await host.replaceTree(SPEEDTEST_DIR, SPEEDTEST_ARCHIVE, 'files-at-the-top', []);
     await host.ensureDir(SPEEDTEST_DIR, '0755');
-    await host.extractArchive(SPEEDTEST_ARCHIVE, SPEEDTEST_DIR, 'files-at-the-top');
     await host.setOwnership(SPEEDTEST_BIN, 'root', 'root', '0755');
     await host.ensureFile({
       path: SPEEDTEST_MARKER,

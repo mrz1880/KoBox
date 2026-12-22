@@ -45,6 +45,12 @@ export const PORTAL_USER_VARIABLE = 'KOBOX_PORTAL_USER';
 export interface NextcloudPort {
   isInstalled(): Promise<boolean>;
   install(adminUser: string, adminPassword: string): Promise<void>;
+  // the window a new release is swapped in: clients are told to wait rather
+  // than served a tree half old, half new
+  enterMaintenance(): Promise<void>;
+  leaveMaintenance(): Promise<void>;
+  // brings the database and the apps to the release now on disk
+  upgrade(): Promise<void>;
   enableApp(app: string): Promise<void>;
   // an app that is not enabled is already where this leaves it
   disableApp(app: string): Promise<void>;

@@ -9,6 +9,9 @@ import type { ManagedFilesPort, RenderedFile } from '../../../domain/shared/file
 // (plus the artifact fetch), mirroring reality where all three touch the same
 // disk — the guarded-apply rollback logic is only testable this way.
 export class FakeInstallHost implements ManagedFilesPort, InstallHostPort, ArtifactFetchPort {
+  // steps whose order matters, shared with other fakes by the test that reads it
+  constructor(readonly journal: string[] = []) {}
+
   private readonly files = new Map<string, RenderedFile>();
   readonly dirs = new Map<string, string>();
   readonly preseeded: string[] = [];
@@ -19,7 +22,6 @@ export class FakeInstallHost implements ManagedFilesPort, InstallHostPort, Artif
   readonly serviceAccounts = new Set<string>();
   readonly ownership = new Map<string, { owner: string; group: string; mode: string }>();
   readonly fetched: [string, string][] = [];
-  readonly extracted: [string, string][] = [];
   sysctlApplies = 0;
   private readonly mounts = new Map<string, readonly string[]>();
 
@@ -61,6 +63,7 @@ export class FakeInstallHost implements ManagedFilesPort, InstallHostPort, Artif
 
   removeDir(path: string): Promise<void> {
     this.dirs.delete(path);
+    this.journal.push(`remove ${path}`);
     return Promise.resolve();
   }
 
@@ -92,8 +95,29 @@ export class FakeInstallHost implements ManagedFilesPort, InstallHostPort, Artif
     return Promise.resolve(true);
   }
 
-  extractArchive(archive: string, destDir: string, _layout: ArchiveLayout): Promise<void> {
-    this.extracted.push([archive, destDir]);
+  readonly replacedTrees: { dir: string; archive: string; keep: readonly string[] }[] = [];
+
+  replaceTree(
+    dir: string,
+    archive: string,
+    _layout: ArchiveLayout,
+    keep: readonly string[],
+  ): Promise<void> {
+    this.replacedTrees.push({ dir, archive, keep });
+    this.journal.push(`replace ${dir} keeping ${keep.join(',')}`);
+    return Promise.resolve();
+  }
+
+  copyFile(source: string, destination: string): Promise<void> {
+    this.journal.push(`copy ${source} ${destination}`);
+    return Promise.resolve();
+  }
+
+  readonly restoredTrees: string[] = [];
+
+  restorePreviousTree(dir: string): Promise<void> {
+    this.restoredTrees.push(dir);
+    this.journal.push(`restore ${dir}`);
     return Promise.resolve();
   }
 
