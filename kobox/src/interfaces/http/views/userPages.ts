@@ -835,8 +835,8 @@ export function monitoringPage(viewer: Viewer, available: boolean): string {
 <section class="panel">
   <p class="lead">${viewer.t('No monitoring is installed on this box.')}</p>
   <p class="muted">${sentence(viewer.t, 'KoBox vendors NanoMon from a pinned, checksum-verified release. Nothing is pinned, so the component skipped rather than fetching whatever a URL happened to serve. Set {url} and {checksum}, then run {install}.', {
-    url: html`<span class="mono">KOBOX_NANOMON_URL</span>`,
-    checksum: html`<span class="mono">KOBOX_NANOMON_SHA256</span>`,
+    url: html`<span class="mono">nanomon.url in pins.json</span>`,
+    checksum: html`<span class="mono">nanomon.sha256</span>`,
     install: html`<span class="mono">kobox install</span>`,
   })}</p>
   <p class="muted">${viewer.t('Health tells you the same thing about every component, with the reason each one gave.')}</p>

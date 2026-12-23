@@ -1,5 +1,6 @@
 import { hostname } from 'node:os';
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { parseJob } from '../application/jobs/contract.js';
@@ -191,8 +192,8 @@ import {
   type UseCases,
 } from './useCases.js';
 import type { SecuritySettings } from '../application/security/settings.js';
-import { mergeKoboxEnv, parseEnvFile } from './envSnapshot.js';
-import { artifactPinsFrom } from './artifactPins.js';
+import { forgetting, mergeKoboxEnv, parseEnvFile } from './envSnapshot.js';
+import { artifactPinsFrom, parsePinsFile, RETIRED_PIN_VARIABLES, type ResolvedPins } from './artifactPins.js';
 
 function envInt(name: string, fallback: number): number {
   const raw = process.env[name];
@@ -403,6 +404,16 @@ export interface InstallationWiring {
   readonly registry: SqliteComponentRegistry;
 }
 
+// The pins file shipped with the running release, or the one KOBOX_PINS_FILE
+// names (the E2E points it at its own fixtures).
+function pinsFilePath(): string {
+  return process.env.KOBOX_PINS_FILE ?? fileURLToPath(new URL('../../pins.json', import.meta.url));
+}
+
+function boxPins(): ResolvedPins {
+  return artifactPinsFrom(process.env, parsePinsFile(readFileSync(pinsFilePath(), 'utf8')));
+}
+
 // Installation runs DIRECT as root (bootstrap problem: the worker unit does
 // not exist yet); convergence still flows through the same typed job queue
 // and JobWorker production uses.
@@ -418,6 +429,10 @@ export async function buildInstallation(
   const leEmail = site?.email;
   const acmeUrl = process.env.KOBOX_ACME_URL;
   const installPki = new EasyRsaPkiAdapter(runner, process.env.KOBOX_VPN_PKI ?? DEFAULT_PKI_DIR);
+  const pins = boxPins();
+  for (const variable of pins.ignored) {
+    process.stdout.write(`${variable} is no longer read (pins come from ${pinsFilePath()}): dropped from worker.env\n`);
+  }
   const ctx: InstallerContext = {
     packages: new AptPackageAdapter(runner),
     files: new RtorrentConfigAdapter(runner),
@@ -442,8 +457,8 @@ export async function buildInstallation(
       koboxBin: process.env.KOBOX_BIN ?? DEFAULT_KOBOX_BIN,
       manageAptSources: flags.manageAptSources,
       autoUpdates: process.env.KOBOX_AUTO_UPDATES === 'off' ? 'off' : 'on',
-      // every vendored release's pin, from one tested place
-      ...artifactPinsFrom(process.env),
+      // every vendored release's pin, from the pins file of this release
+      ...pins.pins,
       ...(quotaFs !== undefined && quotaFs !== '' && { quotaFs }),
       ...(leDomain !== undefined &&
         leDomain !== '' &&
@@ -457,9 +472,12 @@ export async function buildInstallation(
         }),
       // merged with what a previous install wrote, so re-running from a plain
       // shell converges rather than wiping the box's configuration
-      workerEnv: mergeKoboxEnv(
-        parseEnvFile(await readFile(WORKER_ENV_PATH, 'utf8').catch(() => undefined)),
-        koboxEnvSnapshot(),
+      workerEnv: forgetting(
+        mergeKoboxEnv(
+          parseEnvFile(await readFile(WORKER_ENV_PATH, 'utf8').catch(() => undefined)),
+          koboxEnvSnapshot(),
+        ),
+        RETIRED_PIN_VARIABLES,
       ),
     },
   };
@@ -743,7 +761,7 @@ export function buildPortalContainer(name: string): PortalContainer {
     boxInVpn: subnetOf('tun-gw', securitySettings().vpn).firstAddress(),
     sshPort: securitySettings().sshPort,
     // pinned, the nextcloud component installs it with Nextcloud itself
-    nextcloudSignsInFromPortal: nextcloudSsoRelease(artifactPinsFrom(process.env)) !== undefined,
+    nextcloudSignsInFromPortal: nextcloudSsoRelease(boxPins().pins) !== undefined,
     // the PUBLIC half only: the portal and the CLI store a relay the same way
     saveMailRelay: new SaveMailRelay({ settings: mailRelay, sealer: remotePasswordCipher() }),
     passwords: passwordCipher(),

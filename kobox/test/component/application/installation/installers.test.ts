@@ -819,7 +819,7 @@ describe('rutorrent installer', () => {
 
     expect(outcome).toMatchObject({ state: 'skipped' });
     expect(outcome.state === 'skipped' && outcome.reason).toBe(
-      'no ruTorrent release pinned: set KOBOX_RUTORRENT_URL and KOBOX_RUTORRENT_SHA256, then re-run kobox install',
+      'no ruTorrent release pinned: add "rutorrent" to pins.json, then re-run kobox install',
     );
     expect(unpinned.host.fetched).toHaveLength(0);
   });
@@ -971,7 +971,7 @@ describe('nanomon installer', () => {
 
     expect(outcome).toMatchObject({ state: 'skipped' });
     expect(outcome.state === 'skipped' && outcome.reason).toBe(
-      'no NanoMon release pinned: set KOBOX_NANOMON_URL and KOBOX_NANOMON_SHA256, then re-run kobox install',
+      'no NanoMon release pinned: add "nanomon" to pins.json, then re-run kobox install',
     );
     expect(unpinned.host.fetched).toHaveLength(0);
   });
@@ -1012,7 +1012,7 @@ describe('speedtest installer', () => {
 
     expect(outcome).toMatchObject({ state: 'skipped' });
     expect(outcome.state === 'skipped' && outcome.reason).toBe(
-      'no speedtest binary pinned: set KOBOX_SPEEDTEST_URL and KOBOX_SPEEDTEST_SHA256',
+      'no speedtest binary pinned: add "speedtest" to pins.json, then re-run kobox install',
     );
   });
 
@@ -1061,7 +1061,7 @@ describe('nextcloud installer', () => {
 
     expect(outcome.state).toBe('skipped');
     if (outcome.state === 'skipped') {
-      expect(outcome.reason).toContain('KOBOX_NEXTCLOUD_URL');
+      expect(outcome.reason).toContain('"nextcloud" to pins.json');
     }
   });
 
@@ -1127,7 +1127,7 @@ describe('nextcloud installer', () => {
     const outcome = await installer(pinned, 'nextcloud').install();
 
     expect(outcome.state).toBe('installed');
-    expect(outcome.state === 'installed' && outcome.detail).toContain('KOBOX_NEXTCLOUD_SSO_URL');
+    expect(outcome.state === 'installed' && outcome.detail).toContain('"nextcloudSso"');
     expect(pinned.nextcloud.enabledApps).not.toContain('user_saml');
   });
 
@@ -1757,7 +1757,7 @@ describe('nextcloud installer: the release and its site', () => {
     expect(outcome).toEqual({
       state: 'installed',
       detail:
-        'Nextcloud asks for the password again: set KOBOX_NEXTCLOUD_SSO_URL and KOBOX_NEXTCLOUD_SSO_SHA256 (its user_saml app), then re-run kobox install, to open it from the portal session',
+        'Nextcloud asks for the password again: add "nextcloudSso" (its user_saml app) to pins.json, then re-run kobox install, to open it from the portal session',
     });
     expect(pinned.nextcloud.portalSignIn).toBeUndefined();
   });
@@ -1768,7 +1768,7 @@ describe('nextcloud installer: the release and its site', () => {
     expect(outcome).toEqual({
       state: 'skipped',
       reason:
-        'no Nextcloud release pinned: set KOBOX_NEXTCLOUD_URL and KOBOX_NEXTCLOUD_SHA256, then re-run kobox install',
+        'no Nextcloud release pinned: add "nextcloud" to pins.json, then re-run kobox install',
     });
     expect(world.packages.installed).toEqual([]);
   });

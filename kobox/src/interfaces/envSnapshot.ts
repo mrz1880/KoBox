@@ -17,6 +17,13 @@ export function mergeKoboxEnv(
   return new Map([...(existing ?? new Map<string, string>()), ...fromShell]);
 }
 
+export function forgetting(
+  env: ReadonlyMap<string, string>,
+  names: readonly string[],
+): ReadonlyMap<string, string> {
+  return new Map([...env].filter(([name]) => !names.includes(name)));
+}
+
 // Parses the file we wrote last time. Anything unparseable is ignored rather
 // than guessed at: a malformed line must not become a key with a wrong value.
 export function parseEnvFile(content: string | undefined): ReadonlyMap<string, string> {

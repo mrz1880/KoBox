@@ -1,11 +1,13 @@
-// The environment variables that pin a vendored release, mapped to install
-// settings. Extracted from the composition root for one reason: nothing could
-// test that wiring, and it silently went missing for Nextcloud. The component
-// was written, the installer read `install.nextcloudUrl`, and no line ever put
-// a value there, so it could only ever report its honest skip. The one test
-// that reaches the component exercises exactly that skip, so it passed.
+import { z } from 'zod';
+
+// The releases a box installs, mapped to install settings. They live in one
+// file, `pins.json` at the root of the package, shipped with each KoBox
+// release: a new version of a component is a new commit, tested by the CI,
+// and the Tuesday window installs it. They used to be environment variables in
+// /etc/kobox/worker.env, which no test could see and nothing kept current.
 //
-// A pure function over an environment is testable, which is the whole point.
+// Extracted from the composition root because nothing could test that wiring:
+// it once went missing for Nextcloud, whose component could then only skip.
 export interface ArtifactPins {
   readonly rutorrentUrl?: string;
   readonly rutorrentSha256?: string;
@@ -20,30 +22,63 @@ export interface ArtifactPins {
   readonly nextcloudSsoSha256?: string;
 }
 
-const PINS: readonly (readonly [keyof ArtifactPins, string])[] = [
-  ['rutorrentUrl', 'KOBOX_RUTORRENT_URL'],
-  ['rutorrentSha256', 'KOBOX_RUTORRENT_SHA256'],
-  ['nanomonUrl', 'KOBOX_NANOMON_URL'],
-  ['nanomonSha256', 'KOBOX_NANOMON_SHA256'],
-  ['speedtestUrl', 'KOBOX_SPEEDTEST_URL'],
-  ['speedtestSha256', 'KOBOX_SPEEDTEST_SHA256'],
-  ['nextcloudUrl', 'KOBOX_NEXTCLOUD_URL'],
-  ['nextcloudSha256', 'KOBOX_NEXTCLOUD_SHA256'],
-  ['nextcloudAdminPassword', 'KOBOX_NEXTCLOUD_ADMIN_PASSWORD'],
-  ['nextcloudSsoUrl', 'KOBOX_NEXTCLOUD_SSO_URL'],
-  ['nextcloudSsoSha256', 'KOBOX_NEXTCLOUD_SSO_SHA256'],
-];
+const RELEASE = z.strictObject({
+  url: z.string().regex(/^https:\/\//, 'a release is fetched over https'),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/, 'a sha256 is 64 hex characters'),
+});
 
-// An empty string is treated as absent: an unset variable and one exported to
-// nothing mean the same thing to an operator, and a component that skips saying
-// "not pinned" is kinder than one that fetches "".
-export function artifactPinsFrom(env: Record<string, string | undefined>): ArtifactPins {
+const PINS_FILE = z.strictObject({
+  rutorrent: RELEASE.optional(),
+  nanomon: RELEASE.optional(),
+  speedtest: RELEASE.optional(),
+  nextcloud: RELEASE.optional(),
+  nextcloudSso: RELEASE.optional(),
+});
+
+export type PinsFile = z.infer<typeof PINS_FILE>;
+
+export function parsePinsFile(text: string): PinsFile {
+  const parsed = PINS_FILE.safeParse(JSON.parse(text));
+  if (!parsed.success) {
+    throw new Error(`invalid pins file: ${parsed.error.message}`);
+  }
+  return parsed.data;
+}
+
+// where each component's pin once lived, to tell an operator it is no longer read
+const FORMER_VARIABLES: Readonly<Record<keyof PinsFile, string>> = {
+  rutorrent: 'KOBOX_RUTORRENT',
+  nanomon: 'KOBOX_NANOMON',
+  speedtest: 'KOBOX_SPEEDTEST',
+  nextcloud: 'KOBOX_NEXTCLOUD',
+  nextcloudSso: 'KOBOX_NEXTCLOUD_SSO',
+};
+
+export const RETIRED_PIN_VARIABLES: readonly string[] = Object.values(FORMER_VARIABLES).flatMap((prefix) => [
+  `${prefix}_URL`,
+  `${prefix}_SHA256`,
+]);
+
+export interface ResolvedPins {
+  readonly pins: ArtifactPins;
+  // pin variables still set in the environment, which are not read
+  readonly ignored: readonly string[];
+}
+
+export function artifactPinsFrom(env: Record<string, string | undefined>, file: PinsFile): ResolvedPins {
   const pins: Record<string, string> = {};
-  for (const [key, variable] of PINS) {
-    const value = env[variable];
-    if (value !== undefined && value !== '') {
-      pins[key] = value;
+  for (const component of Object.keys(FORMER_VARIABLES) as (keyof PinsFile)[]) {
+    const release = file[component];
+    if (release !== undefined) {
+      pins[`${component}Url`] = release.url;
+      pins[`${component}Sha256`] = release.sha256;
     }
   }
-  return pins;
+  // a secret, so it stays out of the shipped file
+  const password = env.KOBOX_NEXTCLOUD_ADMIN_PASSWORD;
+  if (password !== undefined && password !== '') {
+    pins.nextcloudAdminPassword = password;
+  }
+  const ignored = RETIRED_PIN_VARIABLES.filter((variable) => env[variable] !== undefined && env[variable] !== '');
+  return { pins, ignored };
 }

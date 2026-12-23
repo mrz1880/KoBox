@@ -164,21 +164,32 @@ cp /etc/resolv.conf /etc/resolv.conf.orig && cp /etc/resolv.conf.kobox /etc/reso
 On DHCP/cloud images, persist through your network manager instead of the raw
 file. Revert by restoring `resolv.conf.orig`.
 
-## Pinning ruTorrent
+## Pinned releases (`pins.json`)
 
-`rutorrent` installs only from a pinned, verified artifact — there is no baked
-default for a moving upstream. To (re)pin:
+ruTorrent, NanoMon, speedtest, Nextcloud and its `user_saml` app install only
+from a pinned release whose sha256 is checked: there is no baked default for a
+moving upstream. The pins live in one file, `kobox/pins.json`, shipped with
+each KoBox release:
 
+```json
+{ "rutorrent": { "url": "https://github.com/Novik/ruTorrent/archive/refs/tags/v5.3.29.tar.gz",
+                 "sha256": "b857f6a1…" } }
 ```
-curl -fsSLo /tmp/rutorrent.tar.gz https://github.com/Novik/ruTorrent/archive/refs/tags/v5.3.18.tar.gz
-sha256sum /tmp/rutorrent.tar.gz
-export KOBOX_RUTORRENT_URL=https://github.com/Novik/ruTorrent/archive/refs/tags/v5.3.18.tar.gz
-export KOBOX_RUTORRENT_SHA256=<the sum>
-kobox install        # re-vendors when the sha differs from the installed marker
-```
 
-Upgrading ruTorrent later = the same three lines with the new tag inside a
-`kobox upgrade`d release, or standalone via `kobox install`.
+Keys: `rutorrent`, `nanomon`, `speedtest`, `nextcloud`, `nextcloudSso`. A
+component the file leaves out skips and says so. The file is checked when read
+(https only, 64 hex characters, no unknown key), and a unit test checks the
+shipped one.
+
+A new version of a component is therefore a commit to `pins.json`, tested by
+the CI like any other, and the Tuesday window installs it with the release that
+carries it. `kobox install` re-vendors a component whose sha differs from the
+installed marker.
+
+Until 2026-12-23 the pins were `KOBOX_<COMPONENT>_URL` and `_SHA256` variables
+in `/etc/kobox/worker.env`. They are no longer read: `kobox install` says so for
+each one still set and drops it from `worker.env`. `KOBOX_PINS_FILE` points at
+another file; the E2E uses it to pin local fixtures.
 
 ### How a new release goes in
 
@@ -210,14 +221,11 @@ the next run tries again.
 
 ## Pinning Nextcloud
 
-Like ruTorrent, `nextcloud` installs only from a pinned, verified archive, and
-it also needs the password of its own admin account. Without both, the
-component reports `skipped` and says which one is missing.
+Like ruTorrent, `nextcloud` installs only from its pin in `pins.json`, and it
+also needs the password of its own admin account. Without both, the component
+reports `skipped` and says which one is missing.
 
 ```
-# 35.0.2, verified 2026-10-22 against the published .sha256
-export KOBOX_NEXTCLOUD_URL=https://download.nextcloud.com/server/releases/nextcloud-35.0.2.tar.bz2
-export KOBOX_NEXTCLOUD_SHA256=dfc7955eaec5621de90e031d10f76006173b3f3e31d5d6e174821d1da14f162d
 export KOBOX_NEXTCLOUD_ADMIN_PASSWORD=$(openssl rand -base64 24)
 kobox install
 ```
@@ -226,14 +234,9 @@ Nextcloud 35 needs PHP 8.3 or later; Debian 13 ships 8.4. The admin password
 is a secret: it reaches the worker's environment only, never the portal's.
 
 A member signed in to the portal opens Nextcloud already signed in, through
-Nextcloud's SSO app (`user_saml`) in its environment-variable mode. Pin it too,
-or Nextcloud asks for the password again (the install says so, nothing fails):
-
-```
-# user_saml 8.4.0 (Nextcloud 32 to 36), sha256 computed 2026-10-25 from the release tarball
-export KOBOX_NEXTCLOUD_SSO_URL=https://github.com/nextcloud-releases/user_saml/releases/download/v8.4.0/user_saml-v8.4.0.tar.gz
-export KOBOX_NEXTCLOUD_SSO_SHA256=5e52d153fc3972f7c426d06cc9b7d8159ac5c3201b831d4e2e763214d5381793
-```
+Nextcloud's SSO app (`user_saml`) in its environment-variable mode, pinned as
+`nextcloudSso`. Without that pin Nextcloud asks for the password again (the
+install says so, nothing fails).
 
 nginx asks the portal who is signed in before every Nextcloud request (a check
 that never refuses) and hands the name to PHP as `KOBOX_PORTAL_USER`, the one
@@ -292,8 +295,8 @@ and each component decides for itself whether there is anything to do: a marker
 that already matches, a package already installed, a rendered file whose content
 has not changed. Converging is the planner's job, no-oping is the installer's.
 
-That is what makes a **re-pin land**. Point `KOBOX_NANOMON_URL` and
-`KOBOX_NANOMON_SHA256` at a new release, re-run, and the component re-vendors
+That is what makes a **re-pin land**. Point `nanomon` in `pins.json` at a new
+release, re-run, and the component re-vendors
 because its marker no longer matches. It used to skip anything already recorded
 as `installed`, so the comparison inside the installer was never reached and a
 re-pin did nothing at all — the registry row had to be edited by hand.
@@ -688,15 +691,9 @@ test and the transfer stops the transfer instead of proceeding.
 
 The `speedtest` component vendors `librespeed-cli` — open source, pinned and
 checksum-verified like ruTorrent and NanoMon. The upstream release is a tarball
-(binary + LICENSE), extracted into `/usr/local/lib/kobox-speedtest/`. Unset =
-honest skip, and the admin screen says what to set:
-
-```
-# v1.0.14, linux amd64, verified 2026-10-22
-export KOBOX_SPEEDTEST_URL=https://github.com/librespeed/speedtest-cli/releases/download/v1.0.14/librespeed-cli_1.0.14_linux_amd64.tar.gz
-export KOBOX_SPEEDTEST_SHA256=89800767ac14085c78a20847ebea23340f6c14a78de0a15c2ac7db8b565c961f
-kobox install
-```
+(binary + LICENSE), extracted into `/usr/local/lib/kobox-speedtest/`. Pinned
+as `speedtest` in `pins.json`; without it the component skips and the admin
+screen says what to add.
 
 Re-pinning later = the same two lines with the new tag and its sum; the
 component re-vendors when the sum differs from the installed marker.
@@ -720,14 +717,8 @@ it doing" — the per-user counters and NanoMon answer that one.
 The `nanomon` component is a lightweight host monitor (CPU/RAM/disk/network +
 systemd unit health), run non-root and bound to loopback; nginx proxies
 `/monitoring` to it behind the portal's **admin** session. Like ruTorrent it
-installs only from a pinned, verified binary — unset = honest skip. To pin:
-
-```
-# v0.5.0, linux x86_64 static musl, verified 2026-10-22
-export KOBOX_NANOMON_URL=https://github.com/mrz1880/nanomon/releases/download/v0.5.0/nanomon-x86_64-unknown-linux-musl
-export KOBOX_NANOMON_SHA256=5634f55dde5d313e81d9c0d1d6808b5180e888950d4ded3a4947c96606803bc7
-kobox install        # re-vendors when the sha differs from the installed marker
-```
+installs only from its pin, `nanomon` in `pins.json` (the
+`x86_64-unknown-linux-musl` static binary); without it the component skips.
 
 An `aarch64-unknown-linux-musl` asset is published alongside, for a box that is
 not x86_64. The `.sha256` published beside each binary is the authority; the

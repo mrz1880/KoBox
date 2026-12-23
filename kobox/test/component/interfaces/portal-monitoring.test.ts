@@ -53,7 +53,7 @@ describe('when monitoring is not there', () => {
     });
 
     expect(response.statusCode).toBe(200);
-    expect(response.body).toContain('KOBOX_NANOMON_URL');
+    expect(response.body).toContain('nanomon.url in pins.json');
     expect(response.body).not.toContain('<iframe');
   });
 });
