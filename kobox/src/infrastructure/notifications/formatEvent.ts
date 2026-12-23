@@ -3,7 +3,7 @@ import type { DownloadsPausedForFullSpace, SpaceEvent } from '../../domain/space
 import { QuotaPressure } from '../../domain/space/QuotaPressure.js';
 import type { TrackerEvent } from '../../domain/tracker/events.js';
 import type { UserEvent } from '../../domain/user/events.js';
-import type { MaintenanceEvent } from '../../domain/maintenance/events.js';
+import type { KoboxUpgradeHeldBack, MaintenanceEvent } from '../../domain/maintenance/events.js';
 
 export type AnyDomainEvent =
   | UserEvent
@@ -47,6 +47,11 @@ function mbit(bps: number): string {
 
 function member(username: string): string {
   return `/admin/users/${username}`;
+}
+
+// a commit as a person reads it: the first eight characters of its sha
+function short(sha: string): string {
+  return sha.slice(0, 8);
 }
 
 function gib(bytes: number): string {
@@ -116,6 +121,40 @@ function downloadsPausedNotice(event: DownloadsPausedForFullSpace): Notice {
 
 // One message per event type, and no default: a new event that arrives here
 // without its own words fails to compile instead of mailing its bare name.
+function heldBackNotice(event: KoboxUpgradeHeldBack): Notice {
+  switch (event.reason) {
+    case 'ci-not-passed':
+      return {
+        title: `KoBox ${short(event.sha)} waits for its CI`,
+        facts: [
+          `The newest release, ${short(event.sha)}, has not passed every CI check yet: KoBox stays where it is this week.`,
+        ],
+        page: '/admin/health',
+        priority: 'default',
+      };
+    case 'not-enough-space':
+      return {
+        title: `KoBox ${short(event.sha)} not installed: the disk is too full`,
+        facts: [
+          `A release is built beside the running one, and less than 30 GiB is free: ${short(event.sha)} was not built.`,
+        ],
+        todo: 'Free some space on the box; the next Tuesday window tries again.',
+        page: '/admin/health',
+        priority: 'high',
+      };
+    case 'release-unknown':
+      return {
+        title: 'KoBox could not look up its newest release',
+        facts: [
+          'GitHub did not say which release is the newest, so KoBox stays where it is this week:',
+          event.detail,
+        ],
+        page: '/admin/health',
+        priority: 'default',
+      };
+  }
+}
+
 function noticeOf(event: AnyDomainEvent): Notice {
   switch (event.type) {
     case 'UserCreated':
@@ -333,6 +372,63 @@ function noticeOf(event: AnyDomainEvent): Notice {
         page: '/admin/packages',
         priority: 'high',
       };
+    case 'KoboxUpgraded':
+      return {
+        title: `KoBox upgraded to ${short(event.to)}`,
+        facts: [
+          `The Tuesday window moved KoBox from ${event.from === undefined ? 'an unrecorded release' : short(event.from)} to ${short(event.to)}, whose CI had passed, and installed it.`,
+          'The previous release stays beside it: kobox upgrade --rollback brings it back.',
+        ],
+        page: '/admin/health',
+        priority: 'default',
+      };
+    case 'KoboxUpgradeHeldBack':
+      return heldBackNotice(event);
+    case 'WeeklyMaintenanceStopped':
+      return {
+        title: `The Tuesday maintenance stopped at the ${event.step}`,
+        facts: [
+          event.step === 'upgrade'
+            ? 'KoBox could not move to its new release and stays on the one it ran:'
+            : 'KoBox moved to its new release, but installing it failed:',
+          event.detail,
+          'The box was not restarted.',
+        ],
+        todo:
+          event.step === 'upgrade'
+            ? 'Read journalctl -t kobox-cron on the box; the next Tuesday window tries again.'
+            : 'Run kobox install on the box and read what fails, or kobox upgrade --rollback.',
+        page: '/admin/health',
+        priority: 'high',
+      };
+    case 'WeeklyMaintenanceSkipped':
+      return {
+        title: 'The Tuesday maintenance skipped this week',
+        facts: [
+          'The worker was in the middle of a job at 05:00, and an upgrade or a restart would have cut it short.',
+          'Nothing was upgraded or restarted; next Tuesday tries again.',
+        ],
+        page: '/admin/health',
+        priority: 'default',
+      };
+    case 'BoxRestarted':
+      return event.problems.length === 0
+        ? {
+            title: 'The box restarted, everything came back',
+            facts: ['Services, firewall, every member\'s rTorrent and the portal are up.'],
+            page: '/admin/health',
+            priority: 'default',
+          }
+        : {
+            title:
+              event.problems.length === 1
+                ? 'The box restarted with 1 problem'
+                : `The box restarted with ${String(event.problems.length)} problems`,
+            facts: [...event.problems],
+            todo: 'Look at them on the health page before the members do.',
+            page: '/admin/health',
+            priority: 'high',
+          };
   }
 }
 

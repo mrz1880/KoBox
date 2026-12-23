@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { renderCronFile, renderKoboxCommand } from '../../../../src/domain/maintenance/rendering.js';
+import { renderBootCheckUnits, renderCronFile, renderKoboxCommand } from '../../../../src/domain/maintenance/rendering.js';
 
 const GOLDEN_DIR = join(dirname(fileURLToPath(import.meta.url)), '../../../golden/maintenance');
 
@@ -17,7 +17,7 @@ function expectGolden(name: string, actual: string): void {
 
 describe('maintenance rendering', () => {
   it('should_render_the_declarative_cron_file_golden', () => {
-    const file = renderCronFile({ koboxBin: '/usr/local/bin/kobox' });
+    const file = renderCronFile({ koboxBin: '/usr/local/bin/kobox', autoUpdates: 'on' });
     expect(file.path).toBe('/etc/cron.d/kobox');
     expect(file.mode).toBe('0644');
     expect(file.owner).toBe('root');
@@ -29,11 +29,11 @@ describe('maintenance rendering', () => {
   // box piled up thousands of local mails, where a real warning would drown.
   // The journal keeps the output instead, what goes to stderr as a warning.
   it('should_run_every_entry_as_root_through_the_kobox_cli_into_the_journal', () => {
-    const file = renderCronFile({ koboxBin: '/usr/local/bin/kobox' });
+    const file = renderCronFile({ koboxBin: '/usr/local/bin/kobox', autoUpdates: 'on' });
     const entries = file.content
       .split('\n')
       .filter((line) => line !== '' && !line.startsWith('#') && !/^[A-Z]+=/.test(line));
-    expect(entries).toHaveLength(13);
+    expect(entries).toHaveLength(15);
     for (const line of entries) {
       expect(line).toMatch(
         / root systemd-cat -t kobox-cron --stderr-priority=warning \/usr\/local\/bin\/kobox [a-z0-9-]+$/,
@@ -69,5 +69,18 @@ describe('maintenance rendering', () => {
         '',
       ].join('\n'),
     );
+  });
+
+  // a timer, not a unit wanted by multi-user.target: the check waits for the
+  // box to settle without holding its start back
+  it('should_check_the_box_three_minutes_after_each_start_through_the_kobox_cli', () => {
+    const [service, timer] = renderBootCheckUnits({ koboxBin: '/usr/local/bin/kobox' });
+
+    expect(service?.path).toBe('/etc/systemd/system/kobox-boot-check.service');
+    expect(service?.content).toContain('Type=oneshot');
+    expect(service?.content).toContain('ExecStart=/usr/local/bin/kobox boot-check');
+    expect(timer?.path).toBe('/etc/systemd/system/kobox-boot-check.timer');
+    expect(timer?.content).toContain('OnBootSec=3min');
+    expect(timer?.content).toContain('WantedBy=timers.target');
   });
 });

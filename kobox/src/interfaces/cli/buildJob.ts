@@ -241,6 +241,9 @@ export const buildJob = {
   reportNightlyUpgrades(): Job {
     return parseJob('report-nightly-upgrades', {});
   },
+  announceRestart(): Job {
+    return parseJob('announce-restart', {});
+  },
   applyPackageUpdates(): Job {
     return parseJob('apply-package-updates', {});
   },

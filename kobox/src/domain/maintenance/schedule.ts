@@ -17,11 +17,11 @@ function entry(schedule: string, command: string): ScheduledJob {
 }
 
 // Functional parity with the legacy 26-line root cron.
-// Every entry ENQUEUES a typed job (kobox <subcommand>); the root worker
-// stays the only privileged executor. Entries the legacy needed but KoBox
+// Every entry but weekly-maintenance ENQUEUES a typed job (kobox <subcommand>);
+// the root worker stays the privileged executor. Entries the legacy needed but KoBox
 // does not: per-user rtorrent status + dnscrypt check (systemd Restart=),
 // PeerGuardian (retired for ipset), LetsEncrypt renew (certbot.timer),
-// GitHubRepoUpdate/UpgradeMe (operator-run `kobox upgrade` — §5.6),
+// GitHubRepoUpdate/UpgradeMe (the Tuesday weekly-maintenance window),
 // PaymentReminder (billing out of v1), jobs-check watchdog (systemd).
 export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
   entry('*/5 * * * *', 'resolve-dyndns'),
@@ -41,6 +41,12 @@ export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
   entry('40 5 * * *', 'check-package-updates'),
   // hourly, so a long night is reported once it has ended, whatever its hour
   entry('15 * * * *', 'report-nightly-upgrades'),
+  // Monday evening: when Debian awaits a restart, the members hear it comes
+  // the next morning. Tuesday 05:00 the window (run inline, not enqueued: it
+  // restarts the worker) moves KoBox to its newest green release and
+  // restarts the box if the members were told.
+  entry('0 18 * * 1', 'announce-restart'),
+  entry('0 5 * * 2', 'weekly-maintenance'),
   // hourly, and each pass takes on only the members whose chosen hour has come.
   // MySB wrote a cron line into every member's own crontab to give them that
   // choice; the choice survives, the crontab writing does not.
@@ -52,6 +58,10 @@ export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
   // restarted only to be killed again: a full space has its downloads paused
   entry('*/2 * * * *', 'pause-downloads-when-full'),
 ];
+
+// What changes the box on its own once a week, and goes with the nightly
+// updates when an operator switches automatic updates off.
+export const WEEKLY_WINDOW: ReadonlySet<string> = new Set(['announce-restart', 'weekly-maintenance']);
 
 // When a subcommand runs, as the table above has it.
 export function scheduleOf(command: string): CronSchedule | undefined {

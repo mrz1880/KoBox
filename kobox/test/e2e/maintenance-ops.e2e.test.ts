@@ -263,9 +263,12 @@ describe.skipIf(!onDebianAsRoot)('E2E: maintenance keeps the installed box alive
       const entries = readFileSync('/etc/cron.d/kobox', 'utf8')
         .split('\n')
         .filter((line) => line !== '' && !line.startsWith('#') && !/^[A-Z]+=/.test(line))
-        .map((line) => line.split(' ').slice(6)); // five schedule fields + 'root'
+        .map((line) => line.split(' ').slice(6)) // five schedule fields + 'root'
+        // the Tuesday window runs inline and would upgrade this box from
+        // GitHub: its own test below gives it a box it cannot upgrade
+        .filter((argv) => argv.at(-1) !== 'weekly-maintenance');
       // one cron line per scheduled job, none dropped or added on the way
-      expect(entries).toHaveLength(SCHEDULED_JOBS.length);
+      expect(entries).toHaveLength(SCHEDULED_JOBS.length - 1);
 
       // a real tick: run the exact command cron would run — twice
       for (const round of [1, 2]) {
@@ -285,6 +288,7 @@ describe.skipIf(!onDebianAsRoot)('E2E: maintenance keeps the installed box alive
         'index-media',
         'check-package-updates',
         'report-nightly-upgrades',
+        'announce-restart',
         'send-pending-transfers',
         'restart-stalled-hash-checks',
         'pause-downloads-when-full',
@@ -302,6 +306,40 @@ describe.skipIf(!onDebianAsRoot)('E2E: maintenance keeps the installed box alive
       expect(failed, describeFailedJobs(failed)).toEqual([]);
     },
     300_000,
+  );
+
+  it(
+    'should_run_the_tuesday_window_from_cron_and_hold_back_a_release_it_cannot_look_up',
+    async () => {
+      // a clone whose remote is not on GitHub: the window cannot tell which
+      // release is the newest, says so, and neither upgrades nor restarts
+      const repo = join(workDir, 'not-on-github');
+      mkdirSync(repo, { recursive: true });
+      gitIn(repo, ['init', '-q']);
+      gitIn(repo, ['remote', 'add', 'origin', 'https://git.example.org/acme/KoBox.git']);
+
+      const { stdout } = await execFileAsync('node', [CLI, 'weekly-maintenance'], {
+        env: { ...env, KOBOX_REPO_DIR: repo },
+        timeout: 120_000,
+      });
+
+      expect(stdout).toContain('domain event: KoboxUpgradeHeldBack');
+      expect(stdout).toContain('is not a GitHub repository');
+      expect(readlinkSync(CURRENT_LINK)).toBe(originalCurrentTarget);
+    },
+    180_000,
+  );
+
+  it(
+    'should_arm_the_check_after_each_start_and_run_it_against_the_real_systemd',
+    async () => {
+      expect(sh('systemctl', ['is-enabled', 'kobox-boot-check.timer']).trim()).toBe('enabled');
+
+      const { stdout } = await execFileAsync('node', [CLI, 'boot-check'], { env, timeout: 120_000 });
+
+      expect(stdout).toContain('domain event: BoxRestarted');
+    },
+    180_000,
   );
 
   it(
