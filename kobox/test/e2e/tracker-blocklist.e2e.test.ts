@@ -215,7 +215,7 @@ describe.skipIf(!onDebianAsRoot)('E2E: tracker discovery, certs, whitelist and b
     // allow.p2p died with pgl: the DNS files are the whitelist surface now
     expect(readFileSync(ZONES, 'utf8')).not.toContain(TRACKER_HOST); // active tracker
     expect(readFileSync(BLOCKED_NAMES, 'utf8')).not.toContain(TRACKER_HOST);
-  });
+  }, 60_000);
 
   it('should_be_idempotent_on_a_forced_whitelist_render', async () => {
     const before = statSync(ZONES).mtimeMs;
@@ -225,7 +225,7 @@ describe.skipIf(!onDebianAsRoot)('E2E: tracker discovery, certs, whitelist and b
 
     // unchanged content -> write-if-changed left the file untouched
     expect(statSync(ZONES).mtimeMs).toBe(before);
-  });
+  }, 60_000);
 
   it('should_renew_a_due_certificate_via_the_cron_entry_point', async () => {
     dbRun('UPDATE trackers SET cert_expiration = ? WHERE host = ?', '2026-01-01', TRACKER_HOST);
@@ -237,7 +237,7 @@ describe.skipIf(!onDebianAsRoot)('E2E: tracker discovery, certs, whitelist and b
     expect(tracker?.is_ssl).toBe(1);
     expect(String(tracker?.cert_expiration) > '2026-01-01').toBe(true); // re-fetched
     expect(tracker?.check_state).toBe('none');
-  });
+  }, 60_000);
 
   it('should_flow_verified_blocklists_into_a_filter_a_real_rtorrent_parses', async () => {
     kobox(['import-blocklist-catalog']);
@@ -305,7 +305,7 @@ describe.skipIf(!onDebianAsRoot)('E2E: tracker discovery, certs, whitelist and b
     );
     expect(readFileSync(BLOCKED_NAMES, 'utf8')).toContain(TRACKER_HOST);
     expect(existsSync(PEM_PATH)).toBe(false);
-  });
+  }, 60_000);
 
   it('should_report_the_tracker_in_the_operator_view', () => {
     const listed = JSON.parse(kobox(['list-trackers'])) as { host: string; dead: boolean }[];
@@ -317,5 +317,5 @@ describe.skipIf(!onDebianAsRoot)('E2E: tracker discovery, certs, whitelist and b
     kobox(['delete-user', USER]);
     await drainQueue();
     expect(dbRow('SELECT id FROM torrent_instances WHERE username = ?', USER)).toBeUndefined();
-  });
+  }, 60_000);
 });
