@@ -186,6 +186,23 @@ the CI like any other, and the Tuesday window installs it with the release that
 carries it. `kobox install` re-vendors a component whose sha differs from the
 installed marker.
 
+Nobody has to look for new versions: every Sunday at 06:00 UTC the workflow
+`.github/workflows/kobox-pins.yml` asks each upstream for its releases
+(`kobox/src/tools`, unit-tested) and opens **one pull request per component**
+with a newer one, its sha256 computed from the download and checked against the
+sum upstream publishes (GitHub's asset digest, Nextcloud's `.sha256`). It then
+starts `kobox-ci` on that branch, since a pull request opened with the workflow
+token triggers no workflow by itself. Nextcloud stays within its major: a new
+major opens an issue instead, because its PHP requirement and `user_saml` need a
+person. Run it by hand from the Actions tab (`workflow_dispatch`), or locally:
+
+```
+cd kobox && pnpm build && node dist/tools/watchPins.js plan
+```
+
+The repository must allow GitHub Actions to create pull requests (Settings →
+Actions → General → Workflow permissions).
+
 Until 2026-12-23 the pins were `KOBOX_<COMPONENT>_URL` and `_SHA256` variables
 in `/etc/kobox/worker.env`. They are no longer read: `kobox install` says so for
 each one still set and drops it from `worker.env`. `KOBOX_PINS_FILE` points at
