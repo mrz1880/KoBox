@@ -24,7 +24,8 @@ result.
 | `30 5` | `kobox run-backup` | Backup-Manager |
 | `*/15` | `kobox index-media` | (new: files also arrive over SFTP) |
 | `20 *` | `kobox sample-disk-usage` | (new: the portal cannot read quotas) |
-| `40 5` | `kobox check-package-updates` | (new: the check only, never the upgrade) |
+| `40 5` | `kobox check-package-updates` | (new: what the night left to install) |
+| `15 *` | `kobox report-nightly-upgrades` | (new: see "System updates") |
 | `5 *` | `kobox send-pending-transfers` | each member's sync crontab line |
 | `*/10` | `kobox restart-stalled-hash-checks` | (new: see "A download stuck Queued") |
 | `*/2` | `kobox pause-downloads-when-full` | (new: see "A member whose space is full") |
@@ -348,26 +349,74 @@ without anyone ever reading the older copies.
 
 ## System updates
 
-**Updates** shows what `apt` considers upgradable, and offers two buttons —
-deliberately two, never one:
+Debian's updates install themselves every night; the portal reports them and
+keeps a button for what the night left behind.
 
-- **Check for updates** — `apt-get update` then `apt list --upgradable`. Free,
-  changes nothing, and also runs nightly at 05:40 (`kobox check-package-updates`,
-  a scheduler entry). An admin who has to remember to click never finds out a
-  security update has been waiting for a month.
-- **Install them** — `apt-get upgrade -y` with `--force-confold`, non-interactive.
-  This one restarts the daemons that were updated, so transfers can drop for a
-  moment. It never reboots, never removes a package, and is **never scheduled**:
-  an unattended upgrade restarting rtorrent at 05:40 is a different decision, and
-  it belongs to whoever runs the box.
+### At night
+
+The `unattended-upgrades` component installs Debian's own `unattended-upgrades`
+and sets it to take **every stable update**: point releases, `stable-updates`
+and security. Until 2026-12-22 nothing installed on its own and the button was
+the only way; the box ran a kernel two months old because nobody clicked, and a
+plain `apt-get upgrade` would not have taken the new kernel anyway.
+
+| When | What |
+|---|---|
+| 04:00 | `apt-daily.timer` refreshes the package lists |
+| 04:30 | `apt-daily-upgrade.timer` installs the updates |
+| 05:40 | `kobox check-package-updates` records what is still upgradable |
+| every hour at :15 | `kobox report-nightly-upgrades` reports the last night once it has ended |
+
+The rules, in `/etc/apt/apt.conf.d/52kobox-unattended-upgrades` and two timer
+drop-ins under `/etc/systemd/system/apt-daily*.timer.d/kobox.conf`:
+
+- **No restart.** A package that needs one leaves `/var/run/reboot-required`;
+  the restart is KoBox's to schedule, announced to the members the day before.
+- **No removal**, except old kernels: a 1 GB `/boot` holds about fifteen, and
+  Debian 13 ships one a month. The running kernel and the newest always stay.
+- **A configuration changed by hand is never overwritten.** unattended-upgrades
+  does not answer a configuration prompt: it holds that package back, and it
+  stays on the **Updates** page for an admin to install from a shell.
+- A daemon that was updated restarts, so a transfer can drop for a moment;
+  OpenVPN restarting cuts the tunnels for a few seconds and the clients come
+  back on their own.
+
+The report goes to the operator's channels (ntfy, the alert address):
+
+- **packages installed**: the list, and whether a restart is now awaited. Not
+  mailed to every admin: it calls for nothing.
+- **a failed night**: the errors from the log, mailed to every admin too.
+  Nothing is retried before the next night. The full log is
+  `/var/log/unattended-upgrades/unattended-upgrades.log` and `-dpkg.log`.
+- **no night for two days**: the timer stopped, or the updates were switched
+  off by hand. Sent once, until a night runs again.
+- **nothing to install**: nothing is sent.
+
+What was last reported is kept in `/var/lib/kobox/nightly-upgrades.reported`.
+
+To switch it off, set `KOBOX_AUTO_UPDATES=off` in `/etc/kobox/worker.env` and
+run `kobox install`: the drop-ins and the apt file go, the package stays, and
+the button below is the only way again. Expect one "no night for two days"
+notice afterwards.
+
+### The Updates page
+
+**Updates** shows what `apt` considers upgradable, and offers two buttons:
+
+- **Check for updates**: `apt-get update` then `apt list --upgradable`. Free,
+  changes nothing.
+- **Install them**: `apt-get upgrade --with-new-pkgs -y` with `--force-confold`,
+  non-interactive. `--with-new-pkgs` takes a new kernel, which comes as a new
+  package; it still never removes one. It restarts the daemons that were
+  updated, and never reboots.
 
 Applying re-checks immediately afterwards, so the screen reflects what is
 actually installed rather than the list that was there before.
 
 A conffile prompt would hang the worker until its timeout, so `DEBIAN_FRONTEND=
-noninteractive` and `--force-confold` are not optional: KoBox keeps your existing
-config files and tells you nothing was overwritten. If a package genuinely needs
-a config decision, make it from a shell.
+noninteractive` and `--force-confold` are not optional: the button keeps your
+existing config files. If a package genuinely needs a config decision, make it
+from a shell.
 
 ## Looking at the configuration
 

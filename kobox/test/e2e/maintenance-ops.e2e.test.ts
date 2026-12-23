@@ -284,6 +284,7 @@ describe.skipIf(!onDebianAsRoot)('E2E: maintenance keeps the installed box alive
         'update-blocklists', 'renew-tracker-certs', 'run-backup',
         'index-media',
         'check-package-updates',
+        'report-nightly-upgrades',
         'send-pending-transfers',
         'restart-stalled-hash-checks',
         'pause-downloads-when-full',

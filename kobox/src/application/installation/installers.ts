@@ -4,6 +4,7 @@ import {
   RUTORRENT_DIR,
   WEB_SERVER_USER,
 } from '../../domain/installation/platform.js';
+import { renderUnattendedUpgrades } from '../../domain/maintenance/unattendedUpgradesRendering.js';
 import {
   NEXTCLOUD_SYSTEM_VALUES,
   NEXTCLOUD_UNUSED_APPS,
@@ -86,6 +87,8 @@ export interface InstallSettings {
   readonly currentLink: string;
   readonly koboxBin: string;
   readonly manageAptSources: boolean;
+  // KOBOX_AUTO_UPDATES: 'off' leaves Debian's updates to the portal's button
+  readonly autoUpdates: 'on' | 'off';
   // release pin for the vendored ruTorrent archive (env-driven: shipping a
   // baked sha for a moving upstream would be a lie) — unset = honest skip
   readonly nextcloudUrl?: string;
@@ -931,6 +934,39 @@ class IpsetInstaller implements ComponentInstaller {
   }
 }
 
+// Debian's own updates, installed each night by unattended-upgrades; KoBox
+// reports what went in (report-nightly-upgrades) and schedules any restart.
+class UnattendedUpgradesInstaller implements ComponentInstaller {
+  readonly name = 'unattended-upgrades';
+
+  constructor(private readonly ctx: InstallerContext) {}
+
+  async install(): Promise<InstallOutcome> {
+    const { packages, files, systemd, install } = this.ctx;
+    if (install.autoUpdates === 'off') {
+      await this.uninstall();
+      return {
+        state: 'skipped',
+        reason: 'automatic updates switched off (KOBOX_AUTO_UPDATES=off): nothing installs at night',
+      };
+    }
+    await packages.ensureInstalled(['unattended-upgrades']);
+    await files.apply(renderUnattendedUpgrades());
+    // the timers read their drop-ins only once systemd reloads
+    await systemd.daemonReload();
+    return installed(await packages.installedVersion('unattended-upgrades'));
+  }
+
+  // the package stays: only KoBox's schedule and origins go, which leaves
+  // Debian's own defaults off (no 20auto-upgrades is written by the package)
+  async uninstall(): Promise<void> {
+    for (const { path } of renderUnattendedUpgrades()) {
+      await this.ctx.host.removeFile(path);
+    }
+    await this.ctx.systemd.daemonReload();
+  }
+}
+
 class SchedulerInstaller implements ComponentInstaller {
   readonly name = 'scheduler';
 
@@ -1273,6 +1309,7 @@ export function buildInstallers(ctx: InstallerContext): ReadonlyMap<string, Comp
     new IpsetInstaller(ctx),
     new LetsencryptInstaller(ctx),
     new SchedulerInstaller(ctx),
+    new UnattendedUpgradesInstaller(ctx),
     new Fail2banInstaller(ctx),
     new OpenVpnInstaller(ctx),
     new PostfixInstaller(ctx),

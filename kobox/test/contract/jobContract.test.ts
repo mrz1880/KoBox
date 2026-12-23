@@ -62,6 +62,7 @@ describe('job contract', () => {
     'capture-service-log',
     'check-package-updates',
     'apply-package-updates',
+    'report-nightly-upgrades',
     'index-media',
     'restart-stalled-hash-checks',
     'pause-downloads-when-full',

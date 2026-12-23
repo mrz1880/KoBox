@@ -36,6 +36,7 @@ describe('COMPONENT_CATALOG', () => {
       'postfix',
       'letsencrypt',
       'scheduler',
+      'unattended-upgrades',
       'portal',
       'nfs',
       'samba',

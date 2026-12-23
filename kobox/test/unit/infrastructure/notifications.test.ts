@@ -67,6 +67,9 @@ const EVERY_EVENT: readonly AnyDomainEvent[] = [
   { type: 'FairUseRecovered', username: 'alice' },
   { type: 'DynDnsAddressChanged', username: 'alice', host: 'dyn.example.org', oldIp: '203.0.113.9', newIp: '198.51.100.7' },
   { type: 'FirewallApplied', outcome: 'rolled-back' },
+  { type: 'SystemUpdatesInstalled', packages: ['libc6', 'openssl'], rebootRequired: true },
+  { type: 'SystemUpdatesFailed', errors: ['Installing the upgrades failed!'] },
+  { type: 'SystemUpdatesStalled', lastRunAt: '2026-12-23 04:30:05' },
 ];
 
 describe('formatEvent', () => {
@@ -301,12 +304,25 @@ describe('MultiChannelNotifier', () => {
 describe('OnlyWhatCallsForAnAdmin', () => {
   function filtered() {
     const passed: AnyDomainEvent[] = [];
+    const toTheOperator: AnyDomainEvent[] = [];
     const notifier = new OnlyWhatCallsForAnAdmin(
       { notify: (event) => Promise.resolve(void passed.push(event)) },
       logger,
+      { notify: (event) => Promise.resolve(void toTheOperator.push(event)) },
     );
-    return { notifier, passed };
+    return { notifier, passed, toTheOperator };
   }
+
+  // the operator asked to hear of every night's updates; a mail to every
+  // admin each night would bury the ones that call for them
+  it('should_tell_the_operator_alone_what_went_in_overnight', async () => {
+    const { notifier, passed, toTheOperator } = filtered();
+
+    await notifier.notify({ type: 'SystemUpdatesInstalled', packages: ['libc6'], rebootRequired: false });
+
+    expect(passed).toEqual([]);
+    expect(toTheOperator.map((event) => event.type)).toEqual(['SystemUpdatesInstalled']);
+  });
 
   it('should_pass_on_what_an_admin_has_to_act_on', async () => {
     const { notifier, passed } = filtered();
@@ -369,3 +385,29 @@ describe('NoticesToEveryAdmin', () => {
     expect(operator.map((event) => event.type)).toEqual(['TrackerDied']);
   });
 });
+
+describe('the nightly upgrades in a notice', () => {
+  it('should_name_what_was_installed_and_the_restart_it_awaits', () => {
+    const formatted = formatEvent(
+      { type: 'SystemUpdatesInstalled', packages: ['libc6', 'openssl'], rebootRequired: true },
+      context,
+    );
+
+    expect(formatted.title).toContain('2 system updates installed overnight');
+    expect(formatted.body).toContain('libc6, openssl');
+    expect(formatted.body).toContain('A restart is needed');
+    expect(formatted.priority).toBe('default');
+  });
+
+  it('should_hand_over_the_errors_of_a_failed_night', () => {
+    const formatted = formatEvent(
+      { type: 'SystemUpdatesFailed', errors: ['Installing the upgrades failed!', 'error message: dpkg was interrupted'] },
+      context,
+    );
+
+    expect(formatted.title).toContain('The system updates failed overnight');
+    expect(formatted.body).toContain('error message: dpkg was interrupted');
+    expect(formatted.priority).toBe('high');
+  });
+});
+

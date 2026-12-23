@@ -700,6 +700,16 @@ describe.skipIf(!onDebianAsRoot)('E2E: fresh Debian 13 -> bootstrap -> full stac
     INSTALL_TIMEOUT_MS,
   );
 
+  // the drop-in only counts once systemd has read it: asked of systemd itself
+  it('should_have_debian_install_its_updates_at_04_30_without_restarting', () => {
+    const calendar = sh('systemctl', ['show', 'apt-daily-upgrade.timer', '-p', 'TimersCalendar', '--value']);
+    expect(calendar).toContain('*-*-* 04:30:00');
+    expect(calendar).not.toContain('06:00');
+    const config = sh('apt-config', ['dump', 'Unattended-Upgrade']);
+    expect(config).toContain('Unattended-Upgrade::Automatic-Reboot "false";');
+    expect(config).toContain('origin=Debian,codename=${distro_codename}-updates');
+  });
+
   // 2026-12-22, production: Nextcloud 35.0.4 extracted over 35.0.2 kept a
   // migration the new release had dropped, and stopped on it
   it(

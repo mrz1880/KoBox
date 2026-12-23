@@ -51,6 +51,13 @@ import {
   CaptureServiceLog,
   CheckPackageUpdates,
 } from '../application/maintenance/CaptureDiagnostics.js';
+import { ReportNightlyUpgrades } from '../application/maintenance/ReportNightlyUpgrades.js';
+import type {
+  MaintenanceNotificationPort,
+  NightlyReportsPort,
+  RebootRequiredPort,
+  UnattendedUpgradesLogPort,
+} from '../application/maintenance/NightlyUpgradePorts.js';
 import type {
   DiagnosticsRepositoryPort,
   PackageUpdatePort,
@@ -320,6 +327,8 @@ export interface MaintenanceUseCaseDeps {
   readonly opener: RemotePasswordOpenerPort;
   readonly files: ManagedFilesPort;
   readonly installHost: InstallHostPort;
+  readonly nightlyUpgrades: UnattendedUpgradesLogPort & RebootRequiredPort & NightlyReportsPort;
+  readonly maintenanceNotifications: MaintenanceNotificationPort;
   readonly clock: () => string;
 }
 
@@ -332,6 +341,7 @@ export interface MaintenanceUseCases {
   readonly captureServiceLog: CaptureServiceLog;
   readonly checkPackageUpdates: CheckPackageUpdates;
   readonly applyPackageUpdates: ApplyPackageUpdates;
+  readonly reportNightlyUpgrades: ReportNightlyUpgrades;
 }
 
 export function buildMaintenanceUseCases(deps: MaintenanceUseCaseDeps): MaintenanceUseCases {
@@ -365,6 +375,13 @@ export function buildMaintenanceUseCases(deps: MaintenanceUseCaseDeps): Maintena
     applyPackageUpdates: new ApplyPackageUpdates({
       packages: deps.packageUpdates,
       repo: deps.diagnostics,
+      clock: deps.clock,
+    }),
+    reportNightlyUpgrades: new ReportNightlyUpgrades({
+      log: deps.nightlyUpgrades,
+      reboot: deps.nightlyUpgrades,
+      reports: deps.nightlyUpgrades,
+      notifications: deps.maintenanceNotifications,
       clock: deps.clock,
     }),
     runSpeedtest: new RunSpeedtest({

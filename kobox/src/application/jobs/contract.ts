@@ -70,6 +70,7 @@ export const JOB_TYPES = [
   'capture-service-log',
   'check-package-updates',
   'apply-package-updates',
+  'report-nightly-upgrades',
   'index-media',
   'restart-stalled-hash-checks',
   'pause-downloads-when-full',
@@ -288,6 +289,8 @@ export const jobPayloadSchemas = {
   'check-package-updates': z.strictObject({}),
   // deliberately separate from the check: applying is the action with consequences
   'apply-package-updates': z.strictObject({}),
+  // tells the operator what Debian's unattended upgrades did overnight
+  'report-nightly-upgrades': z.strictObject({}),
   // refresh what each user has in their completed downloads
   'index-media': z.strictObject({}),
   // restart what each member's rTorrent left in a stalled hash queue

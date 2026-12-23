@@ -725,6 +725,20 @@ program
   });
 
 program
+  .command('report-nightly-upgrades')
+  .description("tell the operator what Debian's unattended upgrades did overnight (cron entry point)")
+  .action(async () => {
+    const c = container();
+    const id = await c.queue.enqueueUnique(buildJob.reportNightlyUpgrades());
+    await done(
+      c,
+      id === undefined
+        ? 'report-nightly-upgrades already pending'
+        : `job ${String(id)} enqueued: report-nightly-upgrades`,
+    );
+  });
+
+program
   .command('run-backup')
   .description('dump the database and KoBox configs into a TTL-rotated backup (cron entry point)')
   .action(async () => {

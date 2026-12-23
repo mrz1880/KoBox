@@ -35,10 +35,12 @@ export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
   // the portal runs non-root and cannot read another account's quota, so the
   // privileged worker looks and writes the answer down for it
   entry('20 * * * *', 'sample-disk-usage'),
-  // only the CHECK is scheduled. An admin who has to remember to click never
-  // finds out a security update is waiting; an unattended upgrade that restarts
-  // daemons at 5am is a different decision, and stays a button.
+  // what apt still considers upgradable once the night is over. Debian's own
+  // unattended-upgrades installs them at 04:30 (component unattended-upgrades);
+  // the portal's button stays for anything it held back.
   entry('40 5 * * *', 'check-package-updates'),
+  // hourly, so a long night is reported once it has ended, whatever its hour
+  entry('15 * * * *', 'report-nightly-upgrades'),
   // hourly, and each pass takes on only the members whose chosen hour has come.
   // MySB wrote a cron line into every member's own crontab to give them that
   // choice; the choice survives, the crontab writing does not.

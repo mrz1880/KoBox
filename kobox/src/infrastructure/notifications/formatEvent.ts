@@ -3,8 +3,14 @@ import type { DownloadsPausedForFullSpace, SpaceEvent } from '../../domain/space
 import { QuotaPressure } from '../../domain/space/QuotaPressure.js';
 import type { TrackerEvent } from '../../domain/tracker/events.js';
 import type { UserEvent } from '../../domain/user/events.js';
+import type { MaintenanceEvent } from '../../domain/maintenance/events.js';
 
-export type AnyDomainEvent = UserEvent | TrackerEvent | SecurityEvent | SpaceEvent;
+export type AnyDomainEvent =
+  | UserEvent
+  | TrackerEvent
+  | SecurityEvent
+  | SpaceEvent
+  | MaintenanceEvent;
 
 export interface FormattedEvent {
   readonly title: string;
@@ -289,6 +295,44 @@ function noticeOf(event: AnyDomainEvent): Notice {
             page: '/admin/health',
             priority: 'default',
           };
+    case 'SystemUpdatesInstalled':
+      return {
+        title:
+          event.packages.length === 1
+            ? '1 system update installed overnight'
+            : `${String(event.packages.length)} system updates installed overnight`,
+        facts: [
+          `Debian's unattended upgrades installed: ${event.packages.join(', ')}.`,
+          ...(event.rebootRequired
+            ? ['A restart is needed for all of it to run: it waits for the Tuesday 05:00 window.']
+            : []),
+        ],
+        page: '/admin/packages',
+        priority: 'default',
+      };
+    case 'SystemUpdatesFailed':
+      return {
+        title: 'The system updates failed overnight',
+        facts: [
+          "Debian's unattended upgrades stopped on an error:",
+          ...event.errors,
+          'Nothing is retried before the next night.',
+        ],
+        todo: 'Read /var/log/unattended-upgrades/ on the box, or apply the updates from the packages page.',
+        page: '/admin/packages',
+        priority: 'high',
+      };
+    case 'SystemUpdatesStalled':
+      return {
+        title: 'No system updates for two days',
+        facts: [
+          `Debian's unattended upgrades last ran at ${event.lastRunAt} (box time).`,
+          'They run every night at 04:30: the timer stopped, or they were switched off.',
+        ],
+        todo: 'Check systemctl list-timers apt-daily-upgrade.timer on the box. This is not sent again until a night runs.',
+        page: '/admin/packages',
+        priority: 'high',
+      };
   }
 }
 

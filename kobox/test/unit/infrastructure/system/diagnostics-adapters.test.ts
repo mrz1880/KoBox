@@ -92,4 +92,17 @@ describe('AptUpdateAdapter', () => {
     expect(request?.args).toContain('-y');
     expect(request?.args).toContain('Dpkg::Options::=--force-confold');
   });
+
+  // a new kernel comes as a new package: a plain upgrade held it back, and the
+  // box ran an old kernel until someone upgraded by hand. Nothing is removed.
+  it('should_take_new_kernels_without_removing_any_package', async () => {
+    const runner = new RecordingRunner();
+
+    await new AptUpdateAdapter(runner).upgradeAll();
+
+    const request = runner.calls.find((call) => call.args.includes('upgrade'));
+    expect(request?.args).toContain('--with-new-pkgs');
+    expect(request?.args).not.toContain('full-upgrade');
+    expect(request?.args).not.toContain('dist-upgrade');
+  });
 });

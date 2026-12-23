@@ -34,6 +34,8 @@ export const COMPONENT_CATALOG: readonly ComponentSpec[] = [
   spec('letsencrypt', ['nginx']),
   // cron entries call the kobox CLI which the core component laid down
   spec('scheduler', ['kobox-core']),
+  // what the night installed is reported by a scheduled kobox job
+  spec('unattended-upgrades', ['scheduler']),
   // Phase 6 — the SSR portal sits behind nginx and needs the core account/DB
   spec('portal', ['kobox-core', 'nginx']),
   // Phase 6 — vendored extras (KEEP from prod): NFS/Samba homes, hardened shell

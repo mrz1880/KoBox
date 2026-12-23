@@ -34,7 +34,7 @@ export class AptUpdateAdapter implements PackageUpdatePort {
   async upgradeAll(): Promise<string> {
     const result = await runOrThrow(this.runner, {
       command: 'apt-get',
-      args: ['upgrade', '-y', '-o', 'Dpkg::Options::=--force-confold'],
+      args: ['upgrade', '--with-new-pkgs', '-y', '-o', 'Dpkg::Options::=--force-confold'],
       env: APT_ENV,
       timeoutMs: 1_800_000,
     });

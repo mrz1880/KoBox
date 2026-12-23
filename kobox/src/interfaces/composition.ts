@@ -63,6 +63,8 @@ import { JournaldLogAdapter } from '../infrastructure/system/JournaldLogAdapter.
 import { AptUpdateAdapter } from '../infrastructure/system/AptUpdateAdapter.js';
 import { LibrespeedAdapter } from '../infrastructure/system/LibrespeedAdapter.js';
 import { NtfyChannel } from '../infrastructure/notifications/NtfyChannel.js';
+import { UnattendedUpgradesFiles } from '../infrastructure/system/UnattendedUpgradesFiles.js';
+import type { MaintenanceNotificationPort } from '../application/maintenance/NightlyUpgradePorts.js';
 import type {
   NotificationChannel,
   NotificationContext,
@@ -293,7 +295,11 @@ function buildNotifier(
   logger: Logger,
   outbox: MailOutboxPort,
   db: KoboxDatabase,
-): NotificationPort & TrackerNotificationPort & SecurityNotificationPort & SpaceNotificationPort {
+): NotificationPort &
+  TrackerNotificationPort &
+  SecurityNotificationPort &
+  SpaceNotificationPort &
+  MaintenanceNotificationPort {
   const channels: NotificationChannel[] = [];
   const ntfyUrl = process.env.KOBOX_NTFY_URL;
   if (ntfyUrl !== undefined && ntfyUrl !== '') {
@@ -328,6 +334,7 @@ function buildNotifier(
       ...(alreadyMailed !== undefined && { alreadyMailed }),
     }),
     logger,
+    operator,
   );
 }
 
@@ -434,6 +441,7 @@ export async function buildInstallation(
       currentLink: process.env.KOBOX_CURRENT_LINK ?? DEFAULT_CURRENT_LINK,
       koboxBin: process.env.KOBOX_BIN ?? DEFAULT_KOBOX_BIN,
       manageAptSources: flags.manageAptSources,
+      autoUpdates: process.env.KOBOX_AUTO_UPDATES === 'off' ? 'off' : 'on',
       // every vendored release's pin, from one tested place
       ...artifactPinsFrom(process.env),
       ...(quotaFs !== undefined && quotaFs !== '' && { quotaFs }),
@@ -950,6 +958,8 @@ export function buildContainer(name: string): Container {
     opener: remotePasswordCipher(),
     files: new RtorrentConfigAdapter(runner),
     installHost: new InstallHostAdapter(runner),
+    nightlyUpgrades: new UnattendedUpgradesFiles(),
+    maintenanceNotifications: notifications,
     clock: nowStamp,
   });
   const syncDestinationRepo = new SqliteSyncDestinationRepository(db);
