@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { AwaitJob } from '../../../application/jobs/AwaitJob.js';
 import type { JobQueuePort } from '../../../application/jobs/JobQueuePort.js';
@@ -43,7 +43,12 @@ import { SendHour } from '../../../domain/sync/SendHour.js';
 import { TransferBatchSize } from '../../../domain/sync/TransferBatchSize.js';
 import type { Username } from '../../../domain/user/Username.js';
 import type { PortalCredentials, PortalCredentialsPort } from '../../../domain/portal/ports.js';
+import type { AuthenticatedSession as PortalSession } from '../../../application/portal/Authenticate.js';
 import type { IssueAppToken } from '../../../application/portal/IssueAppToken.js';
+import type { AppToken } from '../../../domain/portal/AppToken.js';
+import { AppTokenId } from '../../../domain/portal/AppTokenId.js';
+import { AppTokenName, InvalidAppTokenNameError } from '../../../domain/portal/AppTokenName.js';
+import { AppTokenNameTakenError, TooManyAppTokensError } from '../../../domain/portal/MemberAppTokens.js';
 import { DomainError } from '../../../domain/shared/DomainError.js';
 import type { DynDnsBindingRepository, FairUseRepository } from '../../../domain/security/ports.js';
 import { VPN_VARIANTS, type VpnVariant } from '../../../domain/security/vpn.js';
@@ -89,6 +94,22 @@ import type { TwoStepSetup } from '../../../application/portal/TwoStepSetup.js';
 import { CLEANUP_PAGE, CLEANUP_RECALCULATE } from '../../../application/space/cleanupPage.js';
 
 const categorySchema = z.object({ label: z.string().min(1).max(64) });
+const appTokenSchema = z.object({ name: z.string().max(200) });
+
+// What the Access page says when a token cannot be made; undefined for an
+// error that is not a refusal.
+function appTokenRefusal(error: unknown): string | undefined {
+  if (error instanceof InvalidAppTokenNameError) {
+    return 'Give the token a name of 40 characters at most, such as the app it is for.';
+  }
+  if (error instanceof AppTokenNameTakenError) {
+    return 'You already have a token with that name. Pick another name, or throw the old one away first.';
+  }
+  if (error instanceof TooManyAppTokensError) {
+    return 'You have as many tokens as allowed. Throw away one you no longer use first.';
+  }
+  return undefined;
+}
 const categoryRenameSchema = z.object({
   label: z.string().min(1).max(64),
   to: z.string().min(1).max(64),
@@ -1198,6 +1219,34 @@ export function registerUserRoutes(
     );
   });
 
+  // what the Access page shows; the page that issues a token adds it, once
+  async function accessFacts(
+    session: PortalSession,
+    request: FastifyRequest,
+    user: { readonly username: Username; readonly rtorrentPort: { readonly value: number } },
+  ): Promise<AccessFacts> {
+    const sftpHost = sftpHostName();
+    const stored = await deps.sshKeys.find(session.username);
+    return {
+      username: user.username.value,
+      appTokens: (await deps.issueAppToken.list(session.username)).map((token) => ({
+        id: token.id.value,
+        name: token.name.value,
+        issuedAt: token.issuedAt,
+        ...(token.lastUsedAt !== undefined && { lastUsedAt: token.lastUsedAt }),
+      })),
+      ...(sftpHost !== undefined && { sftpHost }),
+      sshPort: deps.sshPort,
+      rtorrentPort: user.rtorrentPort.value,
+      ...(stored !== undefined && { sshKey: stored.key, sshKeyAddedAt: stored.addedAt }),
+      ...(await addressFacts(session.username, request.ip)),
+      hasTwoStep: session.hasTwoStep,
+      ...(session.chosenLanguage !== undefined && { chosenLanguage: session.chosenLanguage }),
+      ...(await automaticCleanupFacts(deps, session.username)),
+      seedRule: await seedRuleFacts(deps, session.username),
+    };
+  }
+
   server.get('/access', async (request, reply) => {
     const session = await guards.requireSession(request, reply);
     if (session === undefined) {
@@ -1207,66 +1256,59 @@ export function registerUserRoutes(
     if (user === undefined) {
       return reply.code(303).header('location', '/login').send();
     }
-    const sftpHost = sftpHostName();
-    return reply.type('text/html').send(
-      accessPage(viewerOf(session, request), {
-        username: user.username.value,
-        hasAppToken: (await deps.credentials.find(session.username))?.appTokenHash !== undefined,
-        ...(sftpHost !== undefined && { sftpHost }),
-        sshPort: deps.sshPort,
-        rtorrentPort: user.rtorrentPort.value,
-        ...(await (async () => {
-          const stored = await deps.sshKeys.find(session.username);
-          return stored === undefined ? {} : { sshKey: stored.key, sshKeyAddedAt: stored.addedAt };
-        })()),
-        ...(await addressFacts(session.username, request.ip)),
-        hasTwoStep: session.hasTwoStep,
-        ...(session.chosenLanguage !== undefined && { chosenLanguage: session.chosenLanguage }),
-        ...(await automaticCleanupFacts(deps, session.username)),
-        seedRule: await seedRuleFacts(deps, session.username),
-      }, flashOf(request)),
-    );
+    return reply
+      .type('text/html')
+      .send(accessPage(viewerOf(session, request), await accessFacts(session, request, user), flashOf(request)));
   });
 
-  server.post('/access/app-token', async (request, reply) => {
+  server.post('/access/app-tokens', async (request, reply) => {
     const session = await guards.requireCsrf(request, reply);
     if (session === undefined) {
       return;
     }
-    const token = await deps.issueAppToken.execute(session.username);
-    if (token === undefined) {
-      return reply.code(404).send();
+    const parsed = appTokenSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send();
+    }
+    let token: AppToken | undefined;
+    try {
+      token = await deps.issueAppToken.execute(session.username, AppTokenName.parse(parsed.data.name));
+    } catch (error) {
+      const refusal = appTokenRefusal(error);
+      if (refusal === undefined) {
+        throw error;
+      }
+      return redirectWithFlash(reply, '/access', refusal);
     }
     const user = await deps.users.findByUsername(session.username);
-    if (user === undefined) {
+    if (token === undefined || user === undefined) {
       return reply.code(404).send();
     }
-    const sftpHost = process.env.KOBOX_VPN_REMOTE;
     // rendered straight into THIS response and nowhere else: only its hash is
     // stored, so no redirect could show it afterwards
     return reply.type('text/html').send(
       accessPage(viewerOf(session, request), {
-        username: user.username.value,
-        ...(sftpHost !== undefined && sftpHost !== '' && { sftpHost }),
-        sshPort: deps.sshPort,
-        rtorrentPort: user.rtorrentPort.value,
-        hasAppToken: true,
-        freshToken: token.reveal(),
-        ...(await addressFacts(session.username, request.ip)),
-        hasTwoStep: session.hasTwoStep,
-        ...(session.chosenLanguage !== undefined && { chosenLanguage: session.chosenLanguage }),
-        ...(await automaticCleanupFacts(deps, session.username)),
-        seedRule: await seedRuleFacts(deps, session.username),
+        ...(await accessFacts(session, request, user)),
+        freshToken: { name: parsed.data.name.trim(), value: token.reveal() },
       }),
     );
   });
 
-  server.post('/access/app-token/revoke', async (request, reply) => {
+  server.post('/access/app-tokens/:id/revoke', async (request, reply) => {
     const session = await guards.requireCsrf(request, reply);
     if (session === undefined) {
       return;
     }
-    await deps.issueAppToken.revoke(session.username);
+    let id: AppTokenId;
+    try {
+      id = AppTokenId.parse(Number((request.params as { id?: string }).id));
+    } catch {
+      return reply.code(404).send();
+    }
+    // the session names the member: another member's id revokes nothing
+    if (!(await deps.issueAppToken.revoke(session.username, id))) {
+      return reply.code(404).send();
+    }
     return redirectWithFlash(reply, '/access', 'That token no longer works anywhere.');
   });
 

@@ -1,6 +1,8 @@
 import { AppToken } from '../../domain/portal/AppToken.js';
 import { isLocked, lockExpiry, MAX_LOGIN_FAILURES } from '../../domain/portal/policy.js';
+import { isUseWorthRecording } from '../../domain/portal/MemberAppTokens.js';
 import type {
+  AppTokenRepository,
   LoginAttemptsPort,
   PortalCredentialsPort,
   SessionTokenPort,
@@ -15,6 +17,7 @@ export interface AuthenticatedApp {
 
 interface Deps {
   readonly credentials: PortalCredentialsPort;
+  readonly appTokens: Pick<AppTokenRepository, 'findByHash' | 'recordUse'>;
   readonly attempts: LoginAttemptsPort;
   readonly tokens: SessionTokenPort;
   readonly clock: () => string;
@@ -53,8 +56,11 @@ export class AuthenticateApp {
       return undefined;
     }
 
+    const issued = await this.deps.appTokens.findByHash(this.deps.tokens.hashToken(token.reveal()));
     const stored = await this.deps.credentials.find(username);
-    if (stored?.appTokenHash === undefined) {
+    // a token is the credential of ONE member: presented under another
+    // username, it is as wrong as no token at all
+    if (issued === undefined || !issued.username.equals(username) || stored === undefined) {
       await this.recordFailure(username);
       return undefined;
     }
@@ -62,12 +68,12 @@ export class AuthenticateApp {
     if (stored.mustChangePassword === true) {
       return undefined;
     }
-    if (this.deps.tokens.hashToken(token.reveal()) !== stored.appTokenHash) {
-      await this.recordFailure(username);
-      return undefined;
-    }
 
     await this.deps.attempts.clear(username);
+    const now = this.deps.clock();
+    if (isUseWorthRecording(issued.token.lastUsedAt, now)) {
+      await this.deps.appTokens.recordUse(issued.token.id, now);
+    }
     return { username, role: stored.role };
   }
 

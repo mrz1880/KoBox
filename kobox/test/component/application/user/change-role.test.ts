@@ -46,7 +46,7 @@ beforeEach(async () => {
 describe('ChangeRole', () => {
   it('should_promote_a_member_and_keep_the_rest_of_their_portal_login', async () => {
     await credentials.save(
-      { username: alice, passwordHash: aHash, role: 'user', appTokenHash: 'abc', language: Language.fr },
+      { username: alice, passwordHash: aHash, role: 'user', language: Language.fr },
       now,
     );
 
@@ -56,7 +56,6 @@ describe('ChangeRole', () => {
       username: alice,
       passwordHash: aHash,
       role: 'admin',
-      appTokenHash: 'abc',
       language: Language.fr,
     });
   });

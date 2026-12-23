@@ -168,7 +168,11 @@ import type {
   VpnPkiProvisionPort,
 } from '../domain/security/ports.js';
 import type { RenderSettings, RtorrentTemplates } from '../domain/torrent/rendering.js';
-import type { PortalCredentialsPort, SessionStorePort } from '../domain/portal/ports.js';
+import type {
+  AppTokenRepository,
+  PortalCredentialsPort,
+  SessionStorePort,
+} from '../domain/portal/ports.js';
 import type { WallClockHour } from '../domain/sync/WallClockHour.js';
 import type { PortAllocatorPort } from '../domain/user/PortAllocatorPort.js';
 import type { NextcloudPort } from '../domain/installation/NextcloudPort.js';
@@ -219,6 +223,7 @@ export interface UseCaseDeps {
   readonly files: ManagedFilesPort;
   readonly kernel: KernelSettingsPort;
   readonly credentials: PortalCredentialsPort;
+  readonly appTokens: Pick<AppTokenRepository, 'removeAllFor'>;
   readonly sessions: SessionStorePort;
   readonly hasher: PasswordHasherPort;
   // every service keeping its own copy of a member's password

@@ -6,6 +6,7 @@ import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { KoboxDatabase } from '../../../src/infrastructure/persistence/db.js';
+import { SqliteAppTokenRepository } from '../../../src/infrastructure/persistence/SqliteAppTokenRepository.js';
 import { SqliteComponentRegistry } from '../../../src/infrastructure/persistence/SqliteComponentRegistry.js';
 import { SqliteBlocklistRepository } from '../../../src/infrastructure/persistence/SqliteBlocklistRepository.js';
 import { BlocklistSource } from '../../../src/domain/tracker/BlocklistSource.js';
@@ -163,6 +164,30 @@ describe('KoboxDatabase', () => {
       judgedBy: SeedRule.DEFAULT,
     });
     expect(reports).toEqual([]);
+  });
+
+  it('should_keep_the_token_a_member_held_before_tokens_had_names', async () => {
+    // Sonarr and Radarr already authenticate with it: they must not notice
+    const old = boxBefore('0045_named-app-tokens');
+    old
+      .prepare(
+        "INSERT INTO portal_credentials (username, password_hash, role, app_token_hash, updated_at) VALUES ('alice', 'x', 'user', ?, '2026-11-01 09:00:00')",
+      )
+      .run('a'.repeat(64));
+    old.close();
+
+    const db = KoboxDatabase.open(join(dir, 'kobox.db'));
+    const found = await new SqliteAppTokenRepository(db).findByHash('a'.repeat(64));
+    const legacy = db.raw.prepare('SELECT app_token_hash FROM portal_credentials').get() as {
+      app_token_hash: string | null;
+    };
+    db.close();
+
+    expect(found?.username.value).toBe('alice');
+    expect(found?.token.name.value).toBe('Existing token');
+    expect(found?.token.issuedAt).toBe('2026-11-01 09:00:00');
+    // emptied, so a token revoked from now on cannot work again after a rollback
+    expect(legacy.app_token_hash).toBeNull();
   });
 
   it('should_leave_automatic_cleanup_off_for_every_member_of_a_box_from_before_it', async () => {

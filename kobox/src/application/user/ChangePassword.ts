@@ -1,4 +1,5 @@
 import type {
+  AppTokenRepository,
   PasswordLinkRepository,
   PortalCredentialsPort,
   SessionStorePort,
@@ -24,6 +25,7 @@ interface Deps {
   readonly accounts: SystemAccountPort;
   readonly notifications: NotificationPort;
   readonly credentials: PortalCredentialsPort;
+  readonly appTokens: Pick<AppTokenRepository, 'removeAllFor'>;
   readonly sessions: SessionStorePort;
   readonly hasher: PasswordHasherPort;
   readonly logins: readonly ServiceLoginPort[];
@@ -49,9 +51,7 @@ export class ChangePassword {
       await login.setPassword(user.username, command.password);
     }
     // keep the portal mirror in sync; a pre-portal account gets a fresh
-    // credential row with the default role. The app token is left out on
-    // purpose: whoever held the old password could have issued one from the
-    // Account page, and it must not outlive the password it was issued under.
+    // credential row with the default role
     const existing = await credentials.find(user.username);
     await credentials.save(
       {
@@ -70,6 +70,9 @@ export class ChangePassword {
     // a password change contains a compromise: every existing session dies with
     // it (self-change or admin reset), so a stolen cookie cannot outlive it
     await sessions.deleteForUser(user.username);
+    // and every app token: whoever held the old password could have issued
+    // one from the Account page, and none may outlive the password it came under
+    await this.deps.appTokens.removeAllFor(user.username);
     // the password is chosen: a link still lying in a mailbox would change it again
     await this.deps.links.closeOpen(user.username, clock());
     await notifications.notify({ type: 'PasswordChanged', username: user.username.value });

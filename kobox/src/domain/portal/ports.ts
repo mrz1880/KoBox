@@ -1,3 +1,6 @@
+import type { AppTokenId } from './AppTokenId.js';
+import type { AppTokenName } from './AppTokenName.js';
+import type { IssuedAppToken } from './MemberAppTokens.js';
 import type { PasswordLink } from './PasswordLink.js';
 import type { HashedPassword } from '../user/HashedPassword.js';
 import type { Username } from '../user/Username.js';
@@ -17,10 +20,6 @@ export interface PortalCredentials {
   // Phase 7: set when a migrated user is given a temporary password — the
   // portal forces a password change before granting access. Defaults to false.
   readonly mustChangePassword?: boolean;
-  // sha256 of the member's app token, when they have issued one. Machines
-  // present it as HTTP Basic; the raw token only ever exists on the page that
-  // showed it once, so a database read never yields a usable credential.
-  readonly appTokenHash?: string;
   // the member's own choice of language; absent means their browser decides
   readonly language?: Language;
   // two-step sign-in, once its first code confirmed it
@@ -105,5 +104,28 @@ export interface TotpPort {
   // undefined when it matches none: the step is what stops a code being
   // replayed
   stepOf(secret: TotpSecret, code: string, nowMs: number): number | undefined;
+}
+
+// A token being added: its sha256, never the token itself.
+export interface NewAppToken {
+  readonly username: Username;
+  readonly name: AppTokenName;
+  readonly tokenHash: string;
+  readonly issuedAt: string;
+}
+
+// The tokens members give to programs. Only hashes are stored, so a database
+// read never yields a usable credential.
+export interface AppTokenRepository {
+  listFor(username: Username): Promise<readonly IssuedAppToken[]>;
+  add(token: NewAppToken): Promise<AppTokenId>;
+  // the member a presented token belongs to, and which of their tokens it is
+  findByHash(
+    tokenHash: string,
+  ): Promise<{ readonly username: Username; readonly token: IssuedAppToken } | undefined>;
+  recordUse(id: AppTokenId, at: string): Promise<void>;
+  // false when the member holds no token with that id
+  remove(username: Username, id: AppTokenId): Promise<boolean>;
+  removeAllFor(username: Username): Promise<void>;
 }
 

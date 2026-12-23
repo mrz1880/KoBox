@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { TransferFailure } from '../../../src/domain/sync/TransferFailure.js';
+import { AppTokenName } from '../../../src/domain/portal/AppTokenName.js';
 import { Username } from '../../../src/domain/user/Username.js';
 import { IpAddress } from '../../../src/domain/shared/IpAddress.js';
 import { DynDnsHost } from '../../../src/domain/security/DynDnsHost.js';
@@ -1109,90 +1110,106 @@ describe('the queue a member can see', () => {
 });
 
 describe('connecting an app', () => {
-  it('should_issue_a_token_and_show_it_once', async () => {
-    const response = await world.server.inject({
+  function issue(name: string): Promise<{ statusCode: number; body: string; headers: Record<string, unknown> }> {
+    return world.server.inject({
       method: 'POST',
-      url: '/access/app-token',
+      url: '/access/app-tokens',
       headers: { cookie: user.cookie, 'content-type': 'application/x-www-form-urlencoded' },
-      payload: form({ _csrf: user.csrf }),
+      payload: form({ _csrf: user.csrf, name }),
     });
+  }
+
+  async function aliceTokens(): Promise<readonly string[]> {
+    return (await world.appTokens.listFor(Username.parse('alice'))).map((token) => token.name.value);
+  }
+
+  it('should_issue_a_token_under_its_name_and_show_it_once', async () => {
+    const response = await issue('Sonarr');
 
     expect(response.statusCode).toBe(200);
     // shown once, on the page that issued it: only its sha256 is stored, so
-    // nothing can ever display it again
-    // anchored on the element that renders it: the CSRF token is emitted by the
-    // same generator, so a bare pattern would match that instead
+    // nothing can ever display it again. Anchored on the element that renders
+    // it: the CSRF token comes from the same generator
     const shown = /<p class="mono">([a-f0-9]{64})<\/p>/.exec(response.body)?.[1];
     expect(shown).toBeDefined();
-    const stored = (await world.credentials.find(Username.parse('alice')))?.appTokenHash;
-    expect(stored).toBeDefined();
-    expect(stored).not.toBe(shown);
+    expect(await aliceTokens()).toEqual(['Sonarr']);
+    expect(await world.appTokens.findByHash(shown ?? '')).toBeUndefined(); // the hash, not the token
   });
 
-  it('should_replace_the_previous_one_when_a_member_issues_another', async () => {
-    await world.server.inject({
-      method: 'POST',
-      url: '/access/app-token',
-      headers: { cookie: user.cookie, 'content-type': 'application/x-www-form-urlencoded' },
-      payload: form({ _csrf: user.csrf }),
-    });
-    const first = (await world.credentials.find(Username.parse('alice')))?.appTokenHash;
+  it('should_keep_the_first_token_working_when_a_member_makes_a_second', async () => {
+    await issue('Sonarr');
+    await issue('Radarr');
 
-    await world.server.inject({
-      method: 'POST',
-      url: '/access/app-token',
-      headers: { cookie: user.cookie, 'content-type': 'application/x-www-form-urlencoded' },
-      payload: form({ _csrf: user.csrf }),
-    });
-
-    expect((await world.credentials.find(Username.parse('alice')))?.appTokenHash).not.toBe(first);
+    expect(await aliceTokens()).toEqual(['Sonarr', 'Radarr']);
   });
 
-  it('should_revoke_it_without_touching_the_account', async () => {
+  it('should_list_each_token_with_its_name_on_the_access_page', async () => {
+    await issue('Sonarr');
+
+    const page = await world.server.inject({ method: 'GET', url: '/access', headers: { cookie: user.cookie } });
+
+    expect(page.body).toContain('Sonarr');
+    expect(page.body).toContain('Never used');
+  });
+
+  it('should_say_so_rather_than_make_a_second_token_under_the_same_name', async () => {
+    await issue('Sonarr');
+
+    const response = await issue('sonarr');
+
+    expect(response.statusCode).toBe(303);
+    expect(await aliceTokens()).toEqual(['Sonarr']);
+  });
+
+  it('should_refuse_a_token_without_a_name', async () => {
+    const response = await issue('   ');
+
+    expect(response.statusCode).toBe(303);
+    expect(await aliceTokens()).toEqual([]);
+  });
+
+  it('should_revoke_one_token_and_leave_the_account_and_the_others_alone', async () => {
+    await issue('Sonarr');
+    await issue('Radarr');
+    const [sonarr] = await world.appTokens.listFor(Username.parse('alice'));
+
     await world.server.inject({
       method: 'POST',
-      url: '/access/app-token',
+      url: `/access/app-tokens/${String(sonarr?.id.value)}/revoke`,
       headers: { cookie: user.cookie, 'content-type': 'application/x-www-form-urlencoded' },
       payload: form({ _csrf: user.csrf }),
     });
 
-    await world.server.inject({
-      method: 'POST',
-      url: '/access/app-token/revoke',
-      headers: { cookie: user.cookie, 'content-type': 'application/x-www-form-urlencoded' },
-      payload: form({ _csrf: user.csrf }),
-    });
-
-    const after = await world.credentials.find(Username.parse('alice'));
-    expect(after?.appTokenHash).toBeUndefined();
+    expect(await aliceTokens()).toEqual(['Radarr']);
     // the account itself is untouched: they can still sign in
-    expect(after?.passwordHash).toBeDefined();
+    expect((await world.credentials.find(Username.parse('alice')))?.passwordHash).toBeDefined();
   });
 
-  it('should_keep_the_language_the_member_chose_when_revoking', async () => {
-    await world.server.inject({
-      method: 'POST',
-      url: '/access/language',
-      headers: { cookie: user.cookie, 'content-type': 'application/x-www-form-urlencoded' },
-      payload: form({ _csrf: user.csrf, language: 'fr' }),
+  it('should_not_revoke_a_token_of_another_member', async () => {
+    const bobToken = await world.appTokens.add({
+      username: Username.parse('bob'),
+      name: AppTokenName.parse('Script'),
+      tokenHash: 'c'.repeat(64),
+      issuedAt: '2026-07-25 10:00:00',
     });
 
-    await world.server.inject({
+    const response = await world.server.inject({
       method: 'POST',
-      url: '/access/app-token/revoke',
+      url: `/access/app-tokens/${String(bobToken.value)}/revoke`,
       headers: { cookie: user.cookie, 'content-type': 'application/x-www-form-urlencoded' },
       payload: form({ _csrf: user.csrf }),
     });
 
-    expect((await world.credentials.find(Username.parse('alice')))?.language?.value).toBe('fr');
+    expect(response.statusCode).toBe(404);
+    expect(await world.appTokens.listFor(Username.parse('bob'))).toHaveLength(1);
   });
 
   it('should_refuse_without_a_csrf_token', async () => {
     const response = await world.server.inject({
       method: 'POST',
-      url: '/access/app-token',
+      url: '/access/app-tokens',
       headers: { cookie: user.cookie, 'content-type': 'application/x-www-form-urlencoded' },
-      payload: form({}),
+      payload: form({ name: 'Sonarr' }),
     });
 
     expect(response.statusCode).toBe(403);

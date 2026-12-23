@@ -2,7 +2,7 @@ import type { PortalCredentials } from './ports.js';
 
 // The fields a login can lose. With exactOptionalPropertyTypes an absent field
 // and an undefined one differ, and "none" is the absent one.
-export type RemovableCredential = 'appTokenHash' | 'twoStep' | 'twoStepPending';
+export type RemovableCredential = 'twoStep' | 'twoStepPending';
 
 // Every other field kept as it is. Rebuilding a login field by field dropped
 // whatever the list forgot: two-step sign-in vanished with the app token.

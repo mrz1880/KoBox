@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { Authenticate } from '../../../../src/application/portal/Authenticate.js';
 import { Login } from '../../../../src/application/portal/Login.js';
 import { Logout } from '../../../../src/application/portal/Logout.js';
-import { IssueAppToken } from '../../../../src/application/portal/IssueAppToken.js';
 import { EnterTwoStepCode } from '../../../../src/application/portal/EnterTwoStepCode.js';
 import { TwoStepSetup } from '../../../../src/application/portal/TwoStepSetup.js';
 import { TotpSecret } from '../../../../src/domain/portal/TotpSecret.js';
@@ -330,17 +329,5 @@ describe('two-step sign-in', () => {
     expect((await world.credentials.find(alice))?.twoStep).toBeUndefined();
     const result = await world.login.execute({ username: alice, password: goodPassword(), now: NOW });
     expect(result.ok && result.awaitingCode).toBe(false);
-  });
-
-  // revoking the app token rebuilt the login field by field and dropped the
-  // fields it did not list: two-step sign-in went with the token
-  it('should_survive_the_app_token_being_thrown_away', async () => {
-    const tokens = new IssueAppToken({ credentials: world.credentials, tokens: world.tokens, clock: () => NOW });
-    await tokens.execute(alice);
-
-    await tokens.revoke(alice);
-
-    expect((await world.credentials.find(alice))?.twoStep?.secret.value).toBe(SECRET.value);
-    expect((await world.credentials.find(alice))?.appTokenHash).toBeUndefined();
   });
 });

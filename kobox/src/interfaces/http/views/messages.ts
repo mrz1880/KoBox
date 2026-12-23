@@ -126,6 +126,12 @@ const FR: Readonly<Record<string, string>> = {
   'Blocklists updated.':
     'Listes de blocage mises à jour.',
   'That token no longer works anywhere.': 'Ce jeton ne fonctionne plus nulle part.',
+  'Give the token a name of 40 characters at most, such as the app it is for.':
+    'Donnez au jeton un nom de 40 caractères au plus, par exemple l’application à laquelle il sert.',
+  'You already have a token with that name. Pick another name, or throw the old one away first.':
+    'Vous avez déjà un jeton de ce nom. Choisissez-en un autre, ou jetez d’abord l’ancien.',
+  'You have as many tokens as allowed. Throw away one you no longer use first.':
+    'Vous avez atteint le nombre de jetons autorisé. Jetez d’abord un jeton qui ne sert plus.',
   'That is not an IPv4 address, like 203.0.113.20.':
     'Ce n’est pas une adresse IPv4, comme 203.0.113.20.',
   'That is not a hostname, like myhome.duckdns.org. For a fixed address, use the field above.':
@@ -345,14 +351,17 @@ const FR: Readonly<Record<string, string>> = {
   'Sonarr, Radarr and friends can add torrents for you and follow them. They sign in with your username and a {token} instead of your password, so a program that leaks its settings costs you the token and not your account. Throw it away here and it stops working immediately, everywhere.':
     'Sonarr, Radarr et compagnie peuvent ajouter des torrents pour vous et les suivre. Ils se connectent avec votre identifiant et un {token} au lieu de votre mot de passe : un programme qui laisse fuiter ses réglages vous coûte le jeton, pas votre compte. Jetez-le ici et il cesse aussitôt de fonctionner, partout.',
   token: 'jeton',
-  'Here is your token. Copy it now.': 'Voici votre jeton. Copiez-le maintenant.',
-  'It will not be shown again. KoBox only keeps a fingerprint of it. If you lose it, make a new one; the old one stops working at that moment.':
-    'Il ne sera plus affiché. KoBox n’en garde qu’une empreinte. Si vous le perdez, créez-en un nouveau : l’ancien cesse alors de fonctionner.',
+  'Here is your token for {name}. Copy it now.': 'Voici votre jeton pour {name}. Copiez-le maintenant.',
+  'It will not be shown again. KoBox only keeps a fingerprint of it. If you lose it, make a new one and throw this one away.':
+    'Il ne sera plus affiché. KoBox n’en garde qu’une empreinte. Si vous le perdez, créez-en un nouveau et jetez celui-ci.',
   "In the app, choose {client}, use your own username, paste the token where it asks for a password, and point it at this box on port {port} with the path {path}. If you would rather not connect anything, dropping a .torrent file into a folder's {watch} directory works just as well.":
     'Dans l’application, choisissez {client}, utilisez votre propre identifiant, collez le jeton là où elle demande un mot de passe, et dirigez-la vers cette box sur le port {port} avec le chemin {path}. Si vous préférez ne rien connecter, déposer un fichier .torrent dans le répertoire {watch} d’un dossier marche tout aussi bien.',
-  'Make a new token': 'Créer un nouveau jeton',
   'Make a token': 'Créer un jeton',
   'Throw it away': 'Le jeter',
+  Made: 'Créé',
+  'Last used': 'Dernière utilisation',
+  'Never used': 'Jamais utilisé',
+  'What is it for?': 'Pour quelle application ?',
   'After your password, a 6-digit code from an app on your phone (Aegis, Google Authenticator, 1Password...). Someone who learns your password still cannot sign in. Administrators need it to open Administration.':
     'Après votre mot de passe, un code à 6 chiffres donné par une application sur votre téléphone (Aegis, Google Authenticator, 1Password...). Quelqu’un qui apprendrait votre mot de passe ne pourrait toujours pas se connecter. Les administrateurs en ont besoin pour ouvrir l’Administration.',
   On: 'Activée',

@@ -281,6 +281,22 @@ export const releases = sqliteTable('releases', {
   switchedAt: text('switched_at'),
 });
 
+// The tokens members give to programs (Sonarr, Radarr, a script): one row per
+// token, under the name the member chose. Only the sha256 is kept; the raw
+// token exists on the page that issued it and nowhere else.
+export const appTokens = sqliteTable(
+  'app_tokens',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    username: text('username').notNull(),
+    name: text('name').notNull(),
+    tokenHash: text('token_hash').notNull().unique(),
+    issuedAt: text('issued_at').notNull(),
+    lastUsedAt: text('last_used_at'),
+  },
+  (table) => [index('app_tokens_username').on(table.username)],
+);
+
 export const jobs = sqliteTable('jobs', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   type: text('type').notNull(),
@@ -311,9 +327,8 @@ export const portalCredentials = sqliteTable('portal_credentials', {
   // Phase 7: a migrated user starts with a temporary password and must set a
   // new one at first login before the portal grants any other access.
   mustChangePassword: integer('must_change_password').notNull().default(0),
-  // sha256 of the member's app token, when they have issued one. Machines
-  // present it as HTTP Basic (Radarr/Sonarr driving rTorrent); the raw token
-  // only ever exists on the page that showed it once.
+  // Retired: app tokens live in app_tokens, one row each. Kept, emptied by the
+  // migration, so the release before can still boot against this database.
   appTokenHash: text('app_token_hash'),
   // en | fr, null meaning the member never chose and gets English
   language: text('language'),

@@ -182,7 +182,7 @@ function noticeOf(event: AnyDomainEvent): Notice {
         title: `Password changed: ${event.username}`,
         facts: [
           `The password of ${event.username} changed; it applies to the portal, SFTP, Samba and Nextcloud.`,
-          'Their open portal sessions were signed out and their app token revoked: programs using it (Sonarr, Radarr) need a new one.',
+          'Their open portal sessions were signed out and their app tokens revoked: programs using them (Sonarr, Radarr) need new ones.',
         ],
         todo: 'If neither they nor an admin did this, suspend the account from their page.',
         page: member(event.username),

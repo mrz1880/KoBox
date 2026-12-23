@@ -310,15 +310,23 @@ export interface MemberHostname {
   readonly pointsAt?: string;
 }
 
+// One of the member's app tokens, as their list shows it: never the token.
+export interface AppTokenLine {
+  readonly id: number;
+  readonly name: string;
+  readonly issuedAt: string;
+  readonly lastUsedAt?: string;
+}
+
 export interface AccessFacts {
   readonly username: string;
   readonly sftpHost?: string;
   readonly sshPort: number;
   readonly rtorrentPort: number;
-  readonly hasAppToken: boolean;
+  readonly appTokens: readonly AppTokenLine[];
   // set exactly once, on the response that issued it: only its hash is stored,
   // so no later page can show it again
-  readonly freshToken?: string;
+  readonly freshToken?: { readonly name: string; readonly value: string };
   readonly sshKey?: SshPublicKey;
   readonly sshKeyAddedAt?: string;
   // the member's own declared addresses only: nobody sees anyone else's
@@ -492,9 +500,9 @@ function appTokenSection(viewer: Viewer, facts: AccessFacts): RawHtml {
 ${facts.freshToken === undefined
     ? html``
     : html`<section class="panel">
-  <p class="lead">${viewer.t('Here is your token. Copy it now.')}</p>
-  <p class="mono">${facts.freshToken}</p>
-  <p class="muted">${viewer.t('It will not be shown again. KoBox only keeps a fingerprint of it. If you lose it, make a new one; the old one stops working at that moment.')}</p>
+  <p class="lead">${viewer.t('Here is your token for {name}. Copy it now.', { name: facts.freshToken.name })}</p>
+  <p class="mono">${facts.freshToken.value}</p>
+  <p class="muted">${viewer.t('It will not be shown again. KoBox only keeps a fingerprint of it. If you lose it, make a new one and throw this one away.')}</p>
 </section>`}
 <p class="muted">${sentence(viewer.t, "In the app, choose {client}, use your own username, paste the token where it asks for a password, and point it at this box on port {port} with the path {path}. If you would rather not connect anything, dropping a .torrent file into a folder's {watch} directory works just as well.", {
   client: html`<span class="mono">rTorrent</span>`,
@@ -502,16 +510,33 @@ ${facts.freshToken === undefined
   path: html`<span class="mono">/ru/plugins/httprpc/action.php</span>`,
   watch: html`<span class="mono">watch</span>`,
 })}</p>
-<form class="inline" method="post" action="/access/app-token">
+${facts.appTokens.length === 0
+    ? html``
+    : html`<table>
+  <thead><tr><th>${viewer.t('Name')}</th><th>${viewer.t('Made')}</th><th>${viewer.t('Last used')}</th><th class="act"></th></tr></thead>
+  <tbody>${facts.appTokens.map(
+    (token) => html`<tr>
+  <td>${token.name}</td>
+  <td>${minuteOf(token.issuedAt)}</td>
+  <td>${token.lastUsedAt === undefined ? viewer.t('Never used') : minuteOf(token.lastUsedAt)}</td>
+  <td class="act"><form class="inline" method="post" action="/access/app-tokens/${String(token.id)}/revoke">
+    <input type="hidden" name="_csrf" value="${viewer.csrfToken}">
+    <button class="ghost" type="submit">${viewer.t('Throw it away')}</button>
+  </form></td>
+</tr>`,
+  )}</tbody>
+</table>`}
+<form class="card" method="post" action="/access/app-tokens">
   <input type="hidden" name="_csrf" value="${viewer.csrfToken}">
-  <button type="submit">${viewer.t(facts.hasAppToken ? 'Make a new token' : 'Make a token')}</button>
-</form>
-${facts.hasAppToken
-    ? html`<form class="inline" method="post" action="/access/app-token/revoke">
-  <input type="hidden" name="_csrf" value="${viewer.csrfToken}">
-  <button class="ghost" type="submit">${viewer.t('Throw it away')}</button>
-</form>`
-    : html``}`;
+  <label for="app-token-name">${viewer.t('What is it for?')}</label>
+  <input id="app-token-name" name="name" required maxlength="40" placeholder="Sonarr">
+  <button type="submit">${viewer.t('Make a token')}</button>
+</form>`;
+}
+
+// a stamp down to the minute: the seconds tell the member nothing
+function minuteOf(stamp: string): string {
+  return stamp.slice(0, 16);
 }
 
 export interface FileAccessFacts {
