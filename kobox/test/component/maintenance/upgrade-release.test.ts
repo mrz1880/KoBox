@@ -599,6 +599,18 @@ describe('UpgradeRelease edges', () => {
     expect(w.releases.rows.map((r) => r.ref)).toContain('v2.0.0'); // retried next time
   });
 
+  it('should_refuse_to_restage_the_release_that_is_running', async () => {
+    // restaging removes the tree at that path first: the worker runs from it
+    const w = world();
+    await w.upgrade.execute({ to: 'v2.0.0', now: NOW });
+
+    await expect(w.upgrade.execute({ to: 'v2.0.0', now: '2026-07-25 11:00:00' })).rejects.toThrow(
+      /already running/,
+    );
+    expect(w.git.worktrees.has(STAGED_PATH)).toBe(true);
+    expect(w.host.built).toEqual([STAGED_PATH]); // built once, not twice
+  });
+
   it('should_name_its_error_so_callers_can_tell_it_apart', () => {
     expect(new UpgradeError('x').name).toBe('UpgradeError');
   });
