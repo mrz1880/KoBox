@@ -192,8 +192,12 @@ async function expectRtorrentStraightBackAfterItsPortWasOffered(username: string
 }
 
 
-// a pins file naming only ruTorrent, served by the local artifact fixture
-function ruTorrentPins(dir: string, archive: string, sha256: string): string {
+// A pins file naming only ruTorrent, served by the local artifact fixture.
+// The non-root portal reads it too, so it lives where the portal can read
+// (/var/lib/kobox), not in a root-only temporary directory.
+function ruTorrentPins(archive: string, sha256: string): string {
+  const dir = '/var/lib/kobox/e2e-pins';
+  mkdirSync(dir, { recursive: true, mode: 0o755 });
   const path = join(dir, `pins-${archive}.json`);
   writeFileSync(
     path,
@@ -248,7 +252,7 @@ describe.skipIf(!onDebianAsRoot)('E2E: fresh Debian 13 -> bootstrap -> full stac
       KOBOX_BIN: `/usr/bin/env node ${process.cwd()}/${CLI}`,
       KOBOX_STRICT_SERVICES: '1',
       KOBOX_VPN_REMOTE: 'seedbox.example.org',
-      KOBOX_PINS_FILE: ruTorrentPins(fixtureDir, 'rutorrent.tar.gz', artifactSha),
+      KOBOX_PINS_FILE: ruTorrentPins('rutorrent.tar.gz', artifactSha),
       // a worker-only secret, to prove the non-root portal never receives it
       KOBOX_E2E_PROBE_SECRET: PORTAL_FORBIDDEN_SECRET,
       NODE_EXTRA_CA_CERTS: tls.pemPath,
@@ -733,7 +737,7 @@ describe.skipIf(!onDebianAsRoot)('E2E: fresh Debian 13 -> bootstrap -> full stac
       await execFileAsync('node', [CLI, 'install', '--allow-non-ext4'], {
         env: {
           ...env,
-          KOBOX_PINS_FILE: ruTorrentPins(fixtureDir, 'rutorrent-next.tar.gz', nextArtifactSha),
+          KOBOX_PINS_FILE: ruTorrentPins('rutorrent-next.tar.gz', nextArtifactSha),
         },
         timeout: INSTALL_TIMEOUT_MS,
       });
