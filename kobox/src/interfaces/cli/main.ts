@@ -26,10 +26,12 @@ import { ExecFileRunner } from '../../infrastructure/system/CommandRunner.js';
 import { SystemdAdapter } from '../../infrastructure/system/SystemdAdapter.js';
 import { TorrentEventSpoolWriter } from '../../infrastructure/spool/TorrentEventSpool.js';
 import {
+  buildBootCheck,
   buildContainer,
   buildInstallation,
   buildMigrateFromMysb,
   buildUpgrade,
+  buildWeeklyMaintenance,
   nowStamp,
   spoolDir,
   DEFAULT_DB_PATH,
@@ -739,6 +741,18 @@ program
   });
 
 program
+  .command('announce-restart')
+  .description('tell the members the box restarts the next morning, when Debian awaits it (cron entry point)')
+  .action(async () => {
+    const c = container();
+    const id = await c.queue.enqueueUnique(buildJob.announceRestart());
+    await done(
+      c,
+      id === undefined ? 'announce-restart already pending' : `job ${String(id)} enqueued: announce-restart`,
+    );
+  });
+
+program
   .command('run-backup')
   .description('dump the database and KoBox configs into a TTL-rotated backup (cron entry point)')
   .action(async () => {
@@ -1041,6 +1055,32 @@ program
       process.stdout.write(
         `upgraded ${report.from ?? '(unrecorded)'} -> ${report.to} (${report.sha})\nDB backup: ${report.backupDir}\n`,
       );
+    } finally {
+      c.db.close();
+    }
+  });
+
+program
+  .command('weekly-maintenance')
+  .description(
+    'the Tuesday window: move to the newest green release, install it, restart the box if the members were told (cron entry point)',
+  )
+  .action(async () => {
+    const c = container();
+    try {
+      await buildWeeklyMaintenance(c).execute();
+    } finally {
+      c.db.close();
+    }
+  });
+
+program
+  .command('boot-check')
+  .description('say whether the box came back whole after starting (systemd timer entry point)')
+  .action(async () => {
+    const c = container();
+    try {
+      await buildBootCheck(c).execute();
     } finally {
       c.db.close();
     }

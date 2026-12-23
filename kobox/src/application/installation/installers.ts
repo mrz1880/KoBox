@@ -58,7 +58,12 @@ import {
   renderWorkerUnit,
   type NginxVhostSettings,
 } from '../../domain/installation/rendering.js';
-import { renderCronFile, renderKoboxCommand } from '../../domain/maintenance/rendering.js';
+import {
+  BOOT_CHECK_TIMER,
+  renderBootCheckUnits,
+  renderCronFile,
+  renderKoboxCommand,
+} from '../../domain/maintenance/rendering.js';
 import type { IpsetPort } from '../../domain/tracker/ports.js';
 import type {
   HostKeyPairPort,
@@ -976,14 +981,23 @@ class SchedulerInstaller implements ComponentInstaller {
     const { packages, files, systemd, install } = this.ctx;
     // cron ships active on Debian; ensureInstalled is a fast no-op then
     await packages.ensureInstalled(['cron']);
-    await files.apply([renderCronFile({ koboxBin: install.koboxBin })]);
+    await files.apply([renderCronFile({ koboxBin: install.koboxBin, autoUpdates: install.autoUpdates })]);
     await systemd.enable('cron', { now: true });
+    await files.apply(renderBootCheckUnits({ koboxBin: install.koboxBin }));
+    await systemd.daemonReload();
+    // not --now: the timer counts from the start of the box, which has passed
+    await systemd.enable(BOOT_CHECK_TIMER);
     return installed(await packages.installedVersion('cron'));
   }
 
   async uninstall(): Promise<void> {
-    // cron itself is a stock Debian service, not ours — only the file goes
+    // cron itself is a stock Debian service, not ours: only our files go
     await this.ctx.host.removeFile(CRON_FILE);
+    await this.ctx.systemd.disable(BOOT_CHECK_TIMER);
+    for (const { path } of renderBootCheckUnits({ koboxBin: this.ctx.install.koboxBin })) {
+      await this.ctx.host.removeFile(path);
+    }
+    await this.ctx.systemd.daemonReload();
   }
 }
 

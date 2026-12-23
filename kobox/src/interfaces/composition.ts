@@ -1,3 +1,15 @@
+import { execFileSync } from 'node:child_process';
+import { CheckAfterBoot } from '../application/maintenance/CheckAfterBoot.js';
+import { RunWeeklyMaintenance } from '../application/maintenance/RunWeeklyMaintenance.js';
+import { GitHubReleaseChannel, githubRepositoryOf } from '../infrastructure/system/GitHubReleaseChannel.js';
+import { RestartAnnouncementsFile } from '../infrastructure/system/RestartAnnouncementsFile.js';
+import {
+  KoboxInstallRun,
+  LedgerCurrentRelease,
+  StatfsBuildDisk,
+  SystemdBootProbe,
+  SystemdMachine,
+} from '../infrastructure/system/WeeklyMaintenanceHost.js';
 import { hostname } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -261,13 +273,21 @@ export function nowStamp(): string {
   return stampOf(new Date());
 }
 
+// The day the box's own calendar shows, in its own zone, 'YYYY-MM-DD': the
+// one the members read "tomorrow morning" on.
+function boxToday(): string {
+  const now = new Date();
+  const twoDigits = (value: number): string => String(value).padStart(2, '0');
+  return `${String(now.getFullYear())}-${twoDigits(now.getMonth() + 1)}-${twoDigits(now.getDate())}`;
+}
+
 // The hour the box's own clock shows, in its own zone: the one a member picks
 // their send hour on.
 function boxWallClockHour(): WallClockHour {
   const now = new Date();
   const twoDigits = (value: number): string => String(value).padStart(2, '0');
   return WallClockHour.parse(
-    `${String(now.getFullYear())}-${twoDigits(now.getMonth() + 1)}-${twoDigits(now.getDate())} ${twoDigits(now.getHours())}`,
+    `${boxToday()} ${twoDigits(now.getHours())}`,
   );
 }
 
@@ -504,21 +524,63 @@ export function spoolDir(): string {
 
 // Upgrades run DIRECT as root (never as a job: the worker cannot restart
 // itself mid-job); they share the container's DB for the ledger and backups.
+// the source repo root: the checkout the box was bootstrapped from
+function upgradeRepoDir(): string {
+  const sourceDir = fileURLToPath(new URL('../..', import.meta.url)).replace(/\/$/, '');
+  return process.env.KOBOX_REPO_DIR ?? sourceDir.slice(0, sourceDir.lastIndexOf('/'));
+}
+
 export function buildUpgrade(c: Container): UpgradeRelease {
   const runner = new ExecFileRunner();
-  const sourceDir = fileURLToPath(new URL('../..', import.meta.url)).replace(/\/$/, '');
   return new UpgradeRelease({
     git: new GitAdapter(runner),
     releases: new SqliteReleaseRepository(c.db),
     host: new UpgradeHostAdapter(runner),
     backup: c.maintenanceUseCases.runBackup,
     settings: {
-      // the source repo root: the checkout the box was bootstrapped from
-      repoDir: process.env.KOBOX_REPO_DIR ?? sourceDir.slice(0, sourceDir.lastIndexOf('/')),
+      repoDir: upgradeRepoDir(),
       releasesDir: process.env.KOBOX_RELEASES_DIR ?? DEFAULT_RELEASES_DIR,
       currentLink: process.env.KOBOX_CURRENT_LINK ?? DEFAULT_CURRENT_LINK,
       packageSubdir: 'kobox',
     },
+  });
+}
+
+// The Tuesday 05:00 window. Runs inline as root, like `kobox upgrade`, and not
+// as a queued job: moving to a new release restarts the worker.
+export function buildWeeklyMaintenance(c: Container): RunWeeklyMaintenance {
+  const runner = new ExecFileRunner();
+  const upgrade = buildUpgrade(c);
+  const koboxBin = process.env.KOBOX_BIN ?? DEFAULT_KOBOX_BIN;
+  return new RunWeeklyMaintenance({
+    jobs: c.queue,
+    // read when the window asks, so a clone without a GitHub remote is a
+    // release-unknown notice and not a crash before anything ran
+    channel: { latest: () => new GitHubReleaseChannel(fetch, githubRepositoryOf(upgradeRemote())).latest() },
+    releases: new LedgerCurrentRelease(c.releaseRepo),
+    disk: new StatfsBuildDisk(process.env.KOBOX_RELEASES_DIR ?? DEFAULT_RELEASES_DIR),
+    upgrade,
+    install: new KoboxInstallRun(runner, koboxBin),
+    reboot: new UnattendedUpgradesFiles(),
+    announcements: new RestartAnnouncementsFile(),
+    machine: new SystemdMachine(runner),
+    notifications: buildNotifier(c.logger, c.outbox, c.db),
+    today: boxToday,
+    clock: nowStamp,
+  });
+}
+
+// the remote the box's clone fetches releases from
+function upgradeRemote(): string {
+  return execFileSync('git', ['-C', upgradeRepoDir(), 'remote', 'get-url', 'origin'], {
+    encoding: 'utf8',
+  }).trim();
+}
+
+export function buildBootCheck(c: Container): CheckAfterBoot {
+  return new CheckAfterBoot({
+    probe: new SystemdBootProbe(new ExecFileRunner(), securitySettings().portalPort),
+    notifications: buildNotifier(c.logger, c.outbox, c.db),
   });
 }
 
@@ -960,6 +1022,9 @@ export function buildContainer(name: string): Container {
     installHost: new InstallHostAdapter(runner),
     nightlyUpgrades: new UnattendedUpgradesFiles(),
     maintenanceNotifications: notifications,
+    credentials,
+    restartAnnouncements: new RestartAnnouncementsFile(),
+    today: boxToday,
     clock: nowStamp,
   });
   const syncDestinationRepo = new SqliteSyncDestinationRepository(db);

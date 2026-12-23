@@ -1,4 +1,5 @@
 import { messageOf } from '../../domain/shared/errorMessage.js';
+import type { RunningJobsPort } from '../../application/maintenance/WeeklyMaintenancePorts.js';
 import { asc, eq, sql } from 'drizzle-orm';
 import { parseJob, payloadAfterClaim, type Job } from '../../application/jobs/contract.js';
 import type { ClaimedJob, JobQueuePort } from '../../application/jobs/JobQueuePort.js';
@@ -16,7 +17,7 @@ function storedAfterClaim(payloadJson: string): string {
   }
 }
 
-export class SqliteJobQueue implements JobQueuePort, JobProgressPort {
+export class SqliteJobQueue implements JobQueuePort, JobProgressPort, RunningJobsPort {
   constructor(private readonly db: KoboxDatabase) {}
 
   enqueue(job: Job): Promise<number> {
@@ -113,6 +114,11 @@ export class SqliteJobQueue implements JobQueuePort, JobProgressPort {
   stateOf(id: number): Promise<JobState | undefined> {
     const row = this.db.orm.select({ status: jobs.status }).from(jobs).where(eq(jobs.id, id)).get();
     return Promise.resolve(row?.status);
+  }
+
+  anyRunning(): Promise<boolean> {
+    const row = this.db.orm.select({ id: jobs.id }).from(jobs).where(eq(jobs.status, 'running')).get();
+    return Promise.resolve(row !== undefined);
   }
 
   recoverStale(): Promise<number> {

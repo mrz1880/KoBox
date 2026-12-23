@@ -210,7 +210,8 @@ interface World {
   memberDownloads: FakeMemberDownloads;
   notifications: FakeNotifications;
   // unattended-upgrades' log as the box would hold it
-  nightlyLog: { text: string };
+  nightlyLog: { text: string; rebootRequired: boolean };
+  restartAnnouncedFor: () => string | undefined;
   cleanupReports: InMemoryCleanupReportRepository;
   spacePreferences: InMemorySpacePreferenceRepository;
   seedRule: InMemorySeedRuleRepository;
@@ -509,7 +510,8 @@ beforeEach(() => {
   });
   const mailTransport = new RecordingMailTransport();
   const backupHost = new FakeBackupHost();
-  const nightlyLog = { text: '' };
+  const nightlyLog = { text: '', rebootRequired: false };
+  let restartAnnouncedFor: string | undefined;
   let nightlyReported: string | undefined;
   const maintenanceUseCases = buildMaintenanceUseCases({
     outbox,
@@ -532,7 +534,7 @@ beforeEach(() => {
     installHost: new FakeInstallHost(),
     nightlyUpgrades: {
       read: () => Promise.resolve(nightlyLog.text),
-      required: () => Promise.resolve(false),
+      required: () => Promise.resolve(nightlyLog.rebootRequired),
       last: () => Promise.resolve(nightlyReported),
       record: (key: string) => {
         nightlyReported = key;
@@ -540,6 +542,15 @@ beforeEach(() => {
       },
     },
     maintenanceNotifications: notifications,
+    credentials,
+    restartAnnouncements: {
+      announcedFor: () => Promise.resolve(restartAnnouncedFor),
+      record: (day: string) => {
+        restartAnnouncedFor = day;
+        return Promise.resolve();
+      },
+    },
+    today: () => '2026-07-27',
     clock: () => '2026-07-25 10:00:00',
   });
   const warnings: World['warnings'] = [];
@@ -596,6 +607,7 @@ beforeEach(() => {
     memberDownloads,
     notifications,
     nightlyLog,
+    restartAnnouncedFor: () => restartAnnouncedFor,
     cleanupReports,
     spacePreferences,
     seedRule,
@@ -1486,6 +1498,17 @@ describe('space jobs', () => {
       packages: ['libc6'],
       rebootRequired: false,
     });
+  });
+
+  it('should_tell_every_member_of_the_restart_debian_awaits', async () => {
+    await enqueueCreateAlice();
+    await world.worker.drain();
+    world.nightlyLog.rebootRequired = true;
+    await world.queue.enqueue(parseJob('announce-restart', {}));
+
+    await world.worker.drain();
+
+    expect(world.restartAnnouncedFor()).toBe('2026-07-28');
   });
 
   it('should_log_a_member_whose_cleanup_list_could_not_be_refreshed', async () => {

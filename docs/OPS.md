@@ -7,7 +7,7 @@ Neutral examples throughout — substitute your own hostnames.
 ## The scheduler
 
 `kobox install` renders `/etc/cron.d/kobox` (component `scheduler`). Every entry
-**enqueues** a typed job (duplicate-free: a stopped worker never accumulates a
+but `weekly-maintenance` **enqueues** a typed job (duplicate-free: a stopped worker never accumulates a
 backlog); the worker executes at its own pace and a missed tick converges at the
 next one. The table below describes `SCHEDULED_JOBS` in
 `kobox/src/domain/maintenance/schedule.ts`, which is authoritative; the cron file
@@ -26,14 +26,22 @@ result.
 | `20 *` | `kobox sample-disk-usage` | (new: the portal cannot read quotas) |
 | `40 5` | `kobox check-package-updates` | (new: what the night left to install) |
 | `15 *` | `kobox report-nightly-upgrades` | (new: see "System updates") |
+| `0 18 * * 1` | `kobox announce-restart` | (new: see "The Tuesday window") |
+| `0 5 * * 2` | `kobox weekly-maintenance` (inline) | GitHubRepoUpdate / UpgradeMe |
 | `5 *` | `kobox send-pending-transfers` | each member's sync crontab line |
 | `*/10` | `kobox restart-stalled-hash-checks` | (new: see "A download stuck Queued") |
 | `*/2` | `kobox pause-downloads-when-full` | (new: see "A member whose space is full") |
 
 Gone by design: the `MySB_jobs_check` watchdog (systemd `Restart=` supervises
 cron and the worker), per-user rtorrent status loops (systemd units), LetsEncrypt
-renew (`certbot.timer`), and the daily self-update (**upgrades are operator-run,
-see below** — auto-`git reset --hard` was the legacy's №1 ops hazard).
+renew (`certbot.timer`), and the daily self-update: the legacy ran a
+`git reset --hard` every day, its first cause of outages. KoBox moves on once a
+week, only to a release whose CI passed, through the transactional upgrade (see
+"The Tuesday window").
+
+The same component installs `kobox-boot-check.timer`: three minutes after each
+start, `kobox boot-check` says whether the box came back whole (see "The Tuesday
+window").
 
 ## Backups & restore
 
@@ -396,8 +404,54 @@ What was last reported is kept in `/var/lib/kobox/nightly-upgrades.reported`.
 
 To switch it off, set `KOBOX_AUTO_UPDATES=off` in `/etc/kobox/worker.env` and
 run `kobox install`: the drop-ins and the apt file go, the package stays, and
-the button below is the only way again. Expect one "no night for two days"
+the button below is the only way again. The Tuesday window goes with them. Expect one "no night for two days"
 notice afterwards.
+
+### The Tuesday window
+
+Once a week KoBox moves to its newest release and, when Debian awaits it,
+restarts the box. Everything happens at a fixed, announced time.
+
+| When | What |
+|---|---|
+| Monday 18:00 | `kobox announce-restart`: if `/var/run/reboot-required` exists, every active member gets a mail in their language, "the seedbox restarts tomorrow around 5 am", and the day is kept in `/var/lib/kobox/restart-announced-for` |
+| Tuesday 05:00 | `kobox weekly-maintenance`, run inline by cron as root |
+| 3 min after a start | `kobox boot-check`, from `kobox-boot-check.timer` |
+
+`weekly-maintenance` runs inline rather than as a queued job because moving to
+a new release restarts the worker. In order:
+
+1. **A job running?** The window skips the week: an upgrade or a restart
+   would cut it short. The operator is told.
+2. **A newer release?** It asks GitHub's public API, with no token, for the
+   newest commit of `main` and its CI checks (the repository is read from the
+   clone's `origin`). It installs it only when every check passed (success,
+   skipped or neutral) and at least 30 GiB is free where releases are built:
+   `kobox upgrade --to <sha>`, then `kobox install` run by the new release, so
+   changed component pins come in too. A failed upgrade flips back by itself.
+3. **A restart?** Only when Debian awaits one **and** the members were told
+   on Monday for today. Awaited since Monday evening: it waits a week.
+
+A failed step ends the window there, and the box is not restarted. Nothing is
+retried before the next Tuesday.
+
+What the operator hears (ntfy, the alert address):
+
+| Notice | Who | Means |
+|---|---|---|
+| KoBox upgraded to `<sha>` | operator | done; `kobox upgrade --rollback` brings the previous one back |
+| `<sha>` waits for its CI | operator | a check failed or still runs: KoBox stays this week |
+| could not look up its newest release | operator | GitHub did not answer, or `origin` is not on GitHub |
+| not installed: the disk is too full | every admin | free space, next Tuesday tries again |
+| maintenance stopped at the upgrade / install | every admin | the step and its error; the box was not restarted |
+| maintenance skipped this week | operator | the worker was in a job |
+| the box restarted, everything came back | operator | from the check after the start |
+| the box restarted with N problems | every admin | failed units, firewall not loaded, a member's rTorrent down, portal not answering |
+
+`KOBOX_AUTO_UPDATES=off` (see "At night") switches the window off too: after
+`kobox install`, `/etc/cron.d/kobox` has neither `announce-restart` nor
+`weekly-maintenance`, and upgrades and restarts are operator-run again. The
+check after each start stays.
 
 ### The Updates page
 

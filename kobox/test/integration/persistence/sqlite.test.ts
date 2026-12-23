@@ -318,6 +318,19 @@ describe('SqliteJobQueue', () => {
     expect(await queue.claimNextPending()).toBeUndefined();
   });
 
+  // the Tuesday window does not upgrade or restart under a running job
+  it('should_tell_whether_the_worker_is_in_a_job', async () => {
+    const queue = new SqliteJobQueue(db);
+    await queue.enqueue(parseJob('suspend-user', { username: 'alice' }));
+    expect(await queue.anyRunning()).toBe(false);
+
+    const claimed = await queue.claimNextPending();
+    expect(await queue.anyRunning()).toBe(true);
+
+    await queue.markDone(claimed?.id ?? 0);
+    expect(await queue.anyRunning()).toBe(false);
+  });
+
   // the portal reads this to hold a save until the worker has applied it
   it('should_tell_where_a_job_stands_as_the_worker_moves_it_along', async () => {
     const queue = new SqliteJobQueue(db);

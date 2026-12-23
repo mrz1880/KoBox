@@ -708,6 +708,37 @@ describe('scheduler installer', () => {
     // cron itself stays: it is a stock Debian service, not ours
     expect(world.systemd.log).not.toContain('disable-now cron');
   });
+
+  // one switch for everything that changes the box on its own
+  it('should_leave_the_tuesday_window_out_when_automatic_updates_are_off', async () => {
+    const off = buildWorld({ autoUpdates: 'off' });
+
+    await installer(off, 'scheduler').install();
+
+    const content = off.host.contentAt('/etc/cron.d/kobox') ?? '';
+    expect(content).toContain('kobox run-backup');
+    expect(content).not.toContain('weekly-maintenance');
+    expect(content).not.toContain('announce-restart');
+  });
+
+  it('should_arm_the_check_that_runs_after_each_start', async () => {
+    await installer(world, 'scheduler').install();
+
+    expect(world.host.contentAt('/etc/systemd/system/kobox-boot-check.service')).toContain(
+      'ExecStart=/usr/local/bin/kobox boot-check',
+    );
+    expect(world.systemd.log).toEqual(expect.arrayContaining(['daemon-reload', 'enable kobox-boot-check.timer']));
+  });
+
+  it('should_take_the_check_after_each_start_away_on_uninstall', async () => {
+    await installer(world, 'scheduler').install();
+
+    await installer(world, 'scheduler').uninstall();
+
+    expect(world.systemd.log).toContain('disable kobox-boot-check.timer');
+    expect(world.host.contentAt('/etc/systemd/system/kobox-boot-check.timer')).toBeUndefined();
+    expect(world.host.contentAt('/etc/systemd/system/kobox-boot-check.service')).toBeUndefined();
+  });
 });
 
 describe('apt-sources installer', () => {

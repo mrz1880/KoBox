@@ -1,9 +1,11 @@
 import type { RenderedFile } from '../shared/files.js';
 import { managedHeader } from '../shared/managedHeader.js';
-import { SCHEDULED_JOBS } from './schedule.js';
+import { SCHEDULED_JOBS, WEEKLY_WINDOW } from './schedule.js';
 
 export interface CronRenderSettings {
   readonly koboxBin: string;
+  // off: nothing upgrades or restarts the box on its own
+  readonly autoUpdates: 'on' | 'off';
 }
 
 // The whole legacy 26-line root cron + jobs-check watchdog collapses into
@@ -50,7 +52,7 @@ export function renderCronFile(settings: CronRenderSettings): RenderedFile {
     'SHELL=/bin/sh',
     'PATH=/usr/sbin:/usr/bin:/sbin:/bin',
     '',
-    ...SCHEDULED_JOBS.map(
+    ...SCHEDULED_JOBS.filter((job) => settings.autoUpdates === 'on' || !WEEKLY_WINDOW.has(job.command)).map(
       (job) => `${job.schedule.value} root ${TO_THE_JOURNAL} ${settings.koboxBin} ${job.command}`,
     ),
     '',
@@ -62,4 +64,43 @@ export function renderCronFile(settings: CronRenderSettings): RenderedFile {
     owner: 'root',
     group: 'root',
   };
+}
+
+export const BOOT_CHECK_TIMER = 'kobox-boot-check.timer';
+
+// Each time the box starts, once it has settled: says whether every service,
+// the firewall, each member's rTorrent and the portal came back. A restart at
+// 05:00 is then known before the members find out at breakfast.
+export function renderBootCheckUnits(settings: { readonly koboxBin: string }): readonly RenderedFile[] {
+  const unit = (name: string, lines: readonly string[]): RenderedFile => ({
+    path: `/etc/systemd/system/${name}`,
+    content: [managedHeader('#', 'file'), ...lines, ''].join('\n'),
+    mode: '0644',
+    owner: 'root',
+    group: 'root',
+  });
+  return [
+    unit('kobox-boot-check.service', [
+      '[Unit]',
+      'Description=KoBox check that the box came back whole after starting',
+      'After=kobox-worker.service kobox-portal.service',
+      '',
+      '[Service]',
+      'Type=oneshot',
+      `ExecStart=${settings.koboxBin} boot-check`,
+      'SyslogIdentifier=kobox-boot-check',
+    ]),
+    unit(BOOT_CHECK_TIMER, [
+      '[Unit]',
+      'Description=KoBox check after the box started',
+      '',
+      '[Timer]',
+      // long enough for rTorrent and the tunnels to start, short enough to
+      // hear of a problem before anyone wakes up
+      'OnBootSec=3min',
+      '',
+      '[Install]',
+      'WantedBy=timers.target',
+    ]),
+  ];
 }

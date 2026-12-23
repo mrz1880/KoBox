@@ -52,6 +52,7 @@ import {
   CheckPackageUpdates,
 } from '../application/maintenance/CaptureDiagnostics.js';
 import { ReportNightlyUpgrades } from '../application/maintenance/ReportNightlyUpgrades.js';
+import { AnnounceRestart, type RestartAnnouncementsPort } from '../application/maintenance/AnnounceRestart.js';
 import type {
   MaintenanceNotificationPort,
   NightlyReportsPort,
@@ -329,6 +330,10 @@ export interface MaintenanceUseCaseDeps {
   readonly installHost: InstallHostPort;
   readonly nightlyUpgrades: UnattendedUpgradesLogPort & RebootRequiredPort & NightlyReportsPort;
   readonly maintenanceNotifications: MaintenanceNotificationPort;
+  readonly credentials: PortalCredentialsPort;
+  readonly restartAnnouncements: RestartAnnouncementsPort;
+  // the box's calendar day, 'YYYY-MM-DD'
+  readonly today: () => string;
   readonly clock: () => string;
 }
 
@@ -342,6 +347,7 @@ export interface MaintenanceUseCases {
   readonly checkPackageUpdates: CheckPackageUpdates;
   readonly applyPackageUpdates: ApplyPackageUpdates;
   readonly reportNightlyUpgrades: ReportNightlyUpgrades;
+  readonly announceRestart: AnnounceRestart;
 }
 
 export function buildMaintenanceUseCases(deps: MaintenanceUseCaseDeps): MaintenanceUseCases {
@@ -382,6 +388,15 @@ export function buildMaintenanceUseCases(deps: MaintenanceUseCaseDeps): Maintena
       reboot: deps.nightlyUpgrades,
       reports: deps.nightlyUpgrades,
       notifications: deps.maintenanceNotifications,
+      clock: deps.clock,
+    }),
+    announceRestart: new AnnounceRestart({
+      reboot: deps.nightlyUpgrades,
+      users: deps.users,
+      credentials: deps.credentials,
+      outbox: deps.outbox,
+      announcements: deps.restartAnnouncements,
+      today: deps.today,
       clock: deps.clock,
     }),
     runSpeedtest: new RunSpeedtest({
