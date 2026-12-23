@@ -88,7 +88,9 @@ kobox upgrade --rollback         # back to the previous release
 
 What `--to` does, in order — any failure leaves the running release untouched:
 
-1. `git fetch` (skip with `--offline`) and verify the ref exists. The box clone
+1. `git fetch` (skip with `--offline`) and verify the ref exists. A ref that
+   resolves to the release already running is refused: staging it would
+   first remove the tree the worker runs from. The box clone
    follows `main` only; a commit from another branch is fetched by name when
    given as its **full** sha (a short sha cannot be asked of the remote).
 2. Stage a **separate git worktree** under `/opt/kobox/releases/<sha>` — the

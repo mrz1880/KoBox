@@ -84,6 +84,10 @@ export class UpgradeRelease {
     }
     const sha = await git.resolveRef(settings.repoDir, input.to);
     const path = `${settings.releasesDir}/${sha}`;
+    // staging reaps the tree at that path first, and the worker runs from it
+    if ((await releases.findByState('current'))?.path === path) {
+      throw new UpgradeError(`${input.to} (${sha}) is already running: nothing to upgrade`);
+    }
     // reap any leftover worktree at this path (failed build, or a release we
     // rolled back from): retrying a ref must always stage a FRESH checkout
     await git.worktreeRemove(settings.repoDir, path).catch(() => undefined);
