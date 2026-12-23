@@ -205,7 +205,13 @@ import {
 } from './useCases.js';
 import type { SecuritySettings } from '../application/security/settings.js';
 import { forgetting, mergeKoboxEnv, parseEnvFile } from './envSnapshot.js';
-import { artifactPinsFrom, parsePinsFile, RETIRED_PIN_VARIABLES, type ResolvedPins } from './artifactPins.js';
+import {
+  artifactPinsFrom,
+  parsePinsFile,
+  pinsFileOrNone,
+  RETIRED_PIN_VARIABLES,
+  type ResolvedPins,
+} from './artifactPins.js';
 
 function envInt(name: string, fallback: number): number {
   const raw = process.env[name];
@@ -823,7 +829,18 @@ export function buildPortalContainer(name: string): PortalContainer {
     boxInVpn: subnetOf('tun-gw', securitySettings().vpn).firstAddress(),
     sshPort: securitySettings().sshPort,
     // pinned, the nextcloud component installs it with Nextcloud itself
-    nextcloudSignsInFromPortal: nextcloudSsoRelease(boxPins().pins) !== undefined,
+    nextcloudSignsInFromPortal:
+      nextcloudSsoRelease(
+        artifactPinsFrom(
+          process.env,
+          pinsFileOrNone(
+            () => readFileSync(pinsFilePath(), 'utf8'),
+            (detail) => {
+              logger.error({ detail }, 'pins file unreadable: no Nextcloud sign-in offered');
+            },
+          ),
+        ).pins,
+      ) !== undefined,
     // the PUBLIC half only: the portal and the CLI store a relay the same way
     saveMailRelay: new SaveMailRelay({ settings: mailRelay, sealer: remotePasswordCipher() }),
     passwords: passwordCipher(),
