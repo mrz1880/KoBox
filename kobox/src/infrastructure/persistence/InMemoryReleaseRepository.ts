@@ -32,4 +32,12 @@ export class InMemoryReleaseRepository implements ReleaseRepositoryPort {
   list(): Promise<readonly ReleaseRecord[]> {
     return Promise.resolve([...this.rows].sort((a, b) => b.id - a.id));
   }
+
+  forget(id: number): Promise<void> {
+    const index = this.rows.findIndex((row) => row.id === id);
+    if (index >= 0) {
+      this.rows.splice(index, 1);
+    }
+    return Promise.resolve();
+  }
 }

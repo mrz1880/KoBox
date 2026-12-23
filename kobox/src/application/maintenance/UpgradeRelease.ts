@@ -120,6 +120,7 @@ export class UpgradeRelease {
         await releases.setState(previousRelease.id, 'previous', input.now);
       }
       await releases.setState(releaseId, 'current', input.now);
+      await this.pruneOlderThan([releaseId, previousRelease?.id]);
       return {
         ...(previousRelease && { from: previousRelease.ref }),
         to: input.to,
@@ -140,6 +141,25 @@ export class UpgradeRelease {
         ? `worker did not come up on ${input.to}, reverted to the previous release (DB backup at ${backupReport.created})`
         : `worker did not come up on ${input.to} AND the revert restart failed too: inspect journalctl -u kobox-worker NOW (DB backup at ${backupReport.created})`,
     );
+  }
+
+  // A release is a full checkout with its node_modules and build, and one
+  // lands every week: keep the running one and the one a rollback returns to,
+  // drop the rest. Best effort: a tree that will not go away must never fail
+  // an upgrade that already succeeded, it is retried on the next one.
+  private async pruneOlderThan(kept: readonly (number | undefined)[]): Promise<void> {
+    const { git, releases, settings } = this.deps;
+    for (const release of await releases.list()) {
+      if (kept.includes(release.id) || release.state === 'staged') {
+        continue;
+      }
+      try {
+        await git.worktreeRemove(settings.repoDir, release.path);
+        await releases.forget(release.id);
+      } catch {
+        // left for the next upgrade
+      }
+    }
   }
 
   // Undo-the-last-flip semantics, deliberately: current and previous swap,

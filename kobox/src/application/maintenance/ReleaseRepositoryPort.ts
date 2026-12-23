@@ -17,4 +17,6 @@ export interface ReleaseRepositoryPort {
   setState(id: number, state: ReleaseState, now: string): Promise<void>;
   findByState(state: ReleaseState): Promise<ReleaseRecord | undefined>;
   list(): Promise<readonly ReleaseRecord[]>;
+  // drop the row of a release whose worktree is gone
+  forget(id: number): Promise<void>;
 }

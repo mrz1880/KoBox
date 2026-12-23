@@ -63,6 +63,11 @@ export class SqliteReleaseRepository implements ReleaseRepositoryPort {
     return Promise.resolve(row ? toRecord(row) : undefined);
   }
 
+  forget(id: number): Promise<void> {
+    this.db.orm.delete(releases).where(eq(releases.id, id)).run();
+    return Promise.resolve();
+  }
+
   list(): Promise<readonly ReleaseRecord[]> {
     const rows = this.db.orm.select().from(releases).orderBy(desc(releases.id)).all();
     return Promise.resolve(rows.map(toRecord));

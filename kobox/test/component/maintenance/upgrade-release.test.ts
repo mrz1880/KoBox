@@ -118,6 +118,14 @@ class InMemoryReleases implements ReleaseRepositoryPort {
   list(): Promise<readonly ReleaseRecord[]> {
     return Promise.resolve([...this.rows].reverse().map((row) => this.snapshot(row)));
   }
+
+  forget(id: number): Promise<void> {
+    this.rows.splice(
+      this.rows.findIndex((r) => r.id === id),
+      1,
+    );
+    return Promise.resolve();
+  }
 }
 
 class FakeUpgradeHost implements UpgradeHostPort {
@@ -557,6 +565,38 @@ describe('UpgradeRelease edges', () => {
 
     expect(w.host.current).toBe(`${STAGED_PATH}/kobox`);
     expect(report).toEqual({ to: 'v2.0.0', path: STAGED_PATH });
+  });
+
+  it('should_keep_only_the_running_and_the_previous_release_after_an_upgrade', async () => {
+    const w = world();
+    const v3 = 'c'.repeat(40);
+    const v4 = 'd'.repeat(40);
+    w.git.refs.set('v3.0.0', v3);
+    w.git.refs.set('v4.0.0', v4);
+    await w.upgrade.execute({ to: 'v2.0.0', now: NOW });
+    await w.upgrade.execute({ to: 'v3.0.0', now: '2026-07-25 11:00:00' });
+
+    await w.upgrade.execute({ to: 'v4.0.0', now: '2026-07-25 12:00:00' });
+
+    expect([...w.git.worktrees.keys()].sort()).toEqual([
+      `/opt/kobox/releases/${v3}`,
+      `/opt/kobox/releases/${v4}`,
+    ]);
+    expect(w.releases.rows.map((r) => r.ref).sort()).toEqual(['v3.0.0', 'v4.0.0']);
+  });
+
+  it('should_still_report_the_upgrade_when_an_old_release_will_not_go_away', async () => {
+    const w = world();
+    w.git.refs.set('v3.0.0', 'c'.repeat(40));
+    w.git.refs.set('v4.0.0', 'd'.repeat(40));
+    await w.upgrade.execute({ to: 'v2.0.0', now: NOW });
+    await w.upgrade.execute({ to: 'v3.0.0', now: '2026-07-25 11:00:00' });
+    w.git.failRemove = true;
+
+    const report = await w.upgrade.execute({ to: 'v4.0.0', now: '2026-07-25 12:00:00' });
+
+    expect(report.to).toBe('v4.0.0');
+    expect(w.releases.rows.map((r) => r.ref)).toContain('v2.0.0'); // retried next time
   });
 
   it('should_name_its_error_so_callers_can_tell_it_apart', () => {
