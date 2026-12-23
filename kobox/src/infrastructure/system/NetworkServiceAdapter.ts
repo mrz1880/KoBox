@@ -4,7 +4,9 @@ import type { NetworkServiceReloadPort } from '../../domain/tracker/ports.js';
 import type { Logger } from '../logging/logger.js';
 import { runOrThrow, type CommandRunner } from './CommandRunner.js';
 
-const RELOAD_TIMEOUT_MS = 15_000;
+// systemctl waits for the reload it asked for; stopping it does not stop the
+// reload, so a budget a loaded box can exceed only invents a failure
+const RELOAD_TIMEOUT_MS = 60_000;
 
 export interface NetworkServiceOptions {
   // strict = post-install contract (KOBOX_STRICT_SERVICES=1): an absent unit
