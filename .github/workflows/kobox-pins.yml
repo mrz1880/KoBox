@@ -1,0 +1,74 @@
+# The weekly release watch: one pull request per component with a newer release
+# upstream, and an issue for a new Nextcloud major. The logic lives in
+# kobox/src/tools (unit-tested); this file only runs it and talks to GitHub.
+name: kobox-pins
+
+on:
+  schedule:
+    # Sunday 06:00 UTC: merged during the week, installed by Tuesday's window
+    - cron: '0 6 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  # to start kobox-ci on each branch it pushes
+  actions: write
+
+defaults:
+  run:
+    working-directory: kobox
+
+jobs:
+  watch:
+    name: look for newer releases
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: kobox/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: kobox/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Open a pull request or an issue per change
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name 'kobox-pins'
+          git config user.email 'kobox-pins@users.noreply.github.com'
+          node dist/tools/watchPins.js plan > "$RUNNER_TEMP/plan.jsonl"
+          while read -r change; do
+            component=$(jq -r .component <<<"$change")
+            from=$(jq -r .from <<<"$change")
+            major=$(jq -r '.nextMajor // empty' <<<"$change")
+            if [ -n "$major" ]; then
+              title="pins: Nextcloud $major is out (pinned: $from)"
+              if [ -z "$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[].number')" ]; then
+                gh issue create --title "$title" --body "A new Nextcloud major needs a person: check its PHP requirement against Debian's and that user_saml supports it, then move \`nextcloud\` (and \`nextcloudSso\` if needed) in \`kobox/pins.json\`."
+              fi
+              continue
+            fi
+            to=$(jq -r .to <<<"$change")
+            branch="pins/$component-$to"
+            if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+              echo "$branch already proposed"
+              continue
+            fi
+            git switch --quiet --create "$branch" origin/main
+            node dist/tools/watchPins.js set "$component" "$(jq -r .url <<<"$change")" "$(jq -r .sha256 <<<"$change")"
+            git commit --quiet --all --message "chore(pins): $component $from -> $to"
+            git push --quiet origin "$branch"
+            gh pr create --head "$branch" --base main \
+              --title "chore(pins): $component $from -> $to" \
+              --body "Upstream published $component $to. The sha256 was computed from the download and checked against the sum upstream publishes, when it publishes one. Once merged, the Tuesday 05:00 window installs it."
+            gh workflow run kobox-ci.yml --ref "$branch"
+            git switch --quiet --detach origin/main
+          done < "$RUNNER_TEMP/plan.jsonl"

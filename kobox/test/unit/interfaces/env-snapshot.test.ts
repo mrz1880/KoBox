@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loadWorkerEnvInto, mergeKoboxEnv, parseEnvFile } from '../../../src/interfaces/envSnapshot.js';
+import { forgetting, loadWorkerEnvInto, mergeKoboxEnv, parseEnvFile } from '../../../src/interfaces/envSnapshot.js';
 
 describe('mergeKoboxEnv', () => {
   it('should_keep_a_setting_the_current_shell_never_heard_of', () => {
@@ -69,3 +69,14 @@ describe('loadWorkerEnvInto', () => {
     expect(env.KOBOX_DB).toBe('/tmp/mine.db');
   });
 });
+
+describe('forgetting', () => {
+  // a setting KoBox no longer reads goes from worker.env at the next install,
+  // instead of sitting there looking as true as the rest
+  it('should_drop_the_settings_named_and_keep_the_others', () => {
+    const env = new Map([['KOBOX_RUTORRENT_URL', 'old'], ['KOBOX_DB', 'kept.db']]);
+
+    expect([...forgetting(env, ['KOBOX_RUTORRENT_URL'])]).toEqual([['KOBOX_DB', 'kept.db']]);
+  });
+});
+

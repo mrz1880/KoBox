@@ -191,6 +191,23 @@ async function expectRtorrentStraightBackAfterItsPortWasOffered(username: string
   expect(isActive(unit)).toBe(true);
 }
 
+
+// A pins file naming only ruTorrent, served by the local artifact fixture.
+// The non-root portal reads it too, so it lives where the portal can read
+// (/var/lib/kobox), not in a root-only temporary directory.
+function ruTorrentPins(archive: string, sha256: string): string {
+  const dir = '/var/lib/kobox/e2e-pins';
+  mkdirSync(dir, { recursive: true, mode: 0o755 });
+  const path = join(dir, `pins-${archive}.json`);
+  writeFileSync(
+    path,
+    JSON.stringify({
+      rutorrent: { url: `https://${ARTIFACT_HOST}:${String(ARTIFACT_PORT)}/${archive}`, sha256 },
+    }),
+  );
+  return path;
+}
+
 describe.skipIf(!onDebianAsRoot)('E2E: fresh Debian 13 -> bootstrap -> full stack', () => {
   beforeAll(async () => {
     // NOT under /tmp: the portal unit runs ProtectSystem=strict, whose only
@@ -235,8 +252,7 @@ describe.skipIf(!onDebianAsRoot)('E2E: fresh Debian 13 -> bootstrap -> full stac
       KOBOX_BIN: `/usr/bin/env node ${process.cwd()}/${CLI}`,
       KOBOX_STRICT_SERVICES: '1',
       KOBOX_VPN_REMOTE: 'seedbox.example.org',
-      KOBOX_RUTORRENT_URL: `https://${ARTIFACT_HOST}:${String(ARTIFACT_PORT)}/rutorrent.tar.gz`,
-      KOBOX_RUTORRENT_SHA256: artifactSha,
+      KOBOX_PINS_FILE: ruTorrentPins('rutorrent.tar.gz', artifactSha),
       // a worker-only secret, to prove the non-root portal never receives it
       KOBOX_E2E_PROBE_SECRET: PORTAL_FORBIDDEN_SECRET,
       NODE_EXTRA_CA_CERTS: tls.pemPath,
@@ -721,8 +737,7 @@ describe.skipIf(!onDebianAsRoot)('E2E: fresh Debian 13 -> bootstrap -> full stac
       await execFileAsync('node', [CLI, 'install', '--allow-non-ext4'], {
         env: {
           ...env,
-          KOBOX_RUTORRENT_URL: `https://${ARTIFACT_HOST}:${String(ARTIFACT_PORT)}/rutorrent-next.tar.gz`,
-          KOBOX_RUTORRENT_SHA256: nextArtifactSha,
+          KOBOX_PINS_FILE: ruTorrentPins('rutorrent-next.tar.gz', nextArtifactSha),
         },
         timeout: INSTALL_TIMEOUT_MS,
       });
@@ -790,7 +805,7 @@ describe.skipIf(!onDebianAsRoot)('E2E: fresh Debian 13 -> bootstrap -> full stac
     sh('sshd', ['-t']); // stock sshd config still valid after drop-in removal
 
     const status = JSON.parse(kobox(['install-status'])) as { name: string; state: string }[];
-    // nanomon is unpinned in this suite (no KOBOX_NANOMON_URL) so it honestly
+    // nanomon is unpinned in this suite (its pins file names ruTorrent only) so it honestly
     // skips; its real install/uninstall is component-tested and its runtime is
     // covered by nanomon.e2e.
     const skippedOnDebian12 = [
@@ -800,8 +815,8 @@ describe.skipIf(!onDebianAsRoot)('E2E: fresh Debian 13 -> bootstrap -> full stac
       'letsencrypt',
       'nanomon',
       'speedtest',
-      // unpinned here like nanomon: no KOBOX_NEXTCLOUD_URL in this
-      // suite, so it skips honestly and never reaches to_install
+      // unpinned here like nanomon: no "nextcloud" in this suite's pins file,
+      // so it skips honestly and never reaches to_install
       'nextcloud',
     ];
     for (const row of status) {

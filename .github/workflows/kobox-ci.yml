@@ -12,6 +12,10 @@ on:
   # checks on main, and a filtered-out workflow never reports, which would
   # block a docs-only PR forever. The changes job decides instead.
   pull_request:
+  # the weekly release watch (kobox-pins.yml) starts it on the branch of each
+  # pull request it opens: a pull request opened with the workflow token
+  # triggers no workflow by itself, and both jobs are required checks
+  workflow_dispatch:
 
 defaults:
   run:
@@ -69,7 +73,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     needs: changes
-    if: github.event_name == 'pull_request' && needs.changes.outputs.code == 'true'
+    if: github.event_name != 'push' && needs.changes.outputs.code == 'true'
     steps:
       - uses: actions/checkout@v4
       # The steps go through the Makefile, as in local runs: one definition of

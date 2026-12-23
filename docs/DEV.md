@@ -126,7 +126,7 @@ sous `/opt/pebble-test`. `NODE_EXTRA_CA_CERTS` fait accepter les fixtures auto-s
 | Domaine | Variables |
 |---|---|
 | Chemins | `KOBOX_DB`, `KOBOX_SPOOL` (événements rtorrent, défaut `/var/spool/kobox/events`), `KOBOX_BIN` (commande insérée dans les shims, défaut `/usr/local/bin/kobox`), `KOBOX_INSTALL_DIR` |
-| Installation | `KOBOX_STRICT_SERVICES=1` (unité absente = erreur), `KOBOX_QUOTA_FS`, `KOBOX_RUTORRENT_URL` + `KOBOX_RUTORRENT_SHA256` (sans pin, le composant est `skipped`) |
+| Installation | `KOBOX_STRICT_SERVICES=1` (unité absente = erreur), `KOBOX_QUOTA_FS`, `KOBOX_PINS_FILE` (un autre fichier que `pins.json` ; un composant qu'il ne pin pas est `skipped`) |
 | Trackers, listes | `KOBOX_IBLOCKLIST_CATALOG_URL`, `KOBOX_BLOCKLIST_CACHE`, `KOBOX_CERTS_DIR` (défaut `/etc/ssl/certs`), `KOBOX_IBLOCKLIST_USER` + `KOBOX_IBLOCKLIST_PIN` (jamais en DB ni dans les logs) |
 | Réseau, VPN | `KOBOX_SSH_PORT` (défaut 22), `KOBOX_PORTAL_PORT`, `KOBOX_VPN_{TUN_GW,TUN,TAP}_PORT`, `KOBOX_VPN_*_SUBNET`, `KOBOX_VPN_REMOTE`, `KOBOX_VPN_PKI` (défaut `/etc/openvpn/kobox-pki`), `KOBOX_VPN_PROFILES_DIR` (défaut `/etc/kobox/vpn-profiles`), `KOBOX_WAN_IF` (défaut `eth0`), `KOBOX_FAIRUSE_{EGRESS_MBIT,AUTH_PER_HOUR,THROTTLE_MBIT}` (défauts 50/30/5) |
 | Alertes | `KOBOX_NTFY_URL`, `KOBOX_DISCORD_WEBHOOK`, `KOBOX_ALERT_EMAIL` (aucun = stub console). Création et suppression de compte, demande de nouveau mot de passe : aussi par mail à chaque admin (`concernsEveryAdmin`) |

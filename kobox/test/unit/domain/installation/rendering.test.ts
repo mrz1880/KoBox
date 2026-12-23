@@ -358,7 +358,7 @@ describe('installation rendering', () => {
       'KOBOX_PORTAL_HTTP_PORT',
       'KOBOX_LE_DOMAIN',
       'KOBOX_VPN_PROFILES_DIR',
-      'KOBOX_NANOMON_SHA256',
+      'KOBOX_SSH_PORT',
     ]) {
       expect(isWorkerOnlyEnv(key), key).toBe(false);
     }

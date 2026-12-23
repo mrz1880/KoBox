@@ -1,0 +1,22 @@
+{
+  "rutorrent": {
+    "url": "https://github.com/Novik/ruTorrent/archive/refs/tags/v5.3.29.tar.gz",
+    "sha256": "b857f6a1628e18081e91792af662fa543579242d24d4a0f1a79af9ecb1c6b7bd"
+  },
+  "nanomon": {
+    "url": "https://github.com/mrz1880/nanomon/releases/download/v0.6.2/nanomon-x86_64-unknown-linux-musl",
+    "sha256": "1c727e2ee1e8f261d64ea857dac01fe6daed275c03d223d24370bffd6ef8ce82"
+  },
+  "speedtest": {
+    "url": "https://github.com/librespeed/speedtest-cli/releases/download/v1.0.15/librespeed-cli_1.0.15_linux_amd64.tar.gz",
+    "sha256": "78c94e6e9cdd69bc4c3fb393ef12a132363a0e9b3f725c5cfd193de5b66e11de"
+  },
+  "nextcloud": {
+    "url": "https://download.nextcloud.com/server/releases/nextcloud-35.0.4.tar.bz2",
+    "sha256": "512ba61a58aa033d42c1fe672637c26c3826b78684e18260f1447a55d3d1d5ec"
+  },
+  "nextcloudSso": {
+    "url": "https://github.com/nextcloud-releases/user_saml/releases/download/v8.6.0/user_saml-v8.6.0.tar.gz",
+    "sha256": "1055ffd687bed20d1cd45a8694ceb9478bbdb8d0ebf87863a45b860d07d9bb3c"
+  }
+}

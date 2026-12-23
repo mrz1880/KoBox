@@ -58,8 +58,8 @@ ${available
 </form>
 <p class="muted">${viewer.t('Saturates the connection for about ten seconds, so downloads slow down while it runs, and a measurement taken while the box is busy reads low. Nothing schedules it.')}</p>`
     : html`<p class="muted">${sentence(viewer.t, 'No measurement binary pinned. Set {url} and {checksum}, then run {install}.', {
-      url: html`<span class="mono">KOBOX_SPEEDTEST_URL</span>`,
-      checksum: html`<span class="mono">KOBOX_SPEEDTEST_SHA256</span>`,
+      url: html`<span class="mono">speedtest.url in pins.json</span>`,
+      checksum: html`<span class="mono">speedtest.sha256</span>`,
       install: html`<span class="mono">kobox install</span>`,
     })}</p>`}
 ${measurements.length === 0
