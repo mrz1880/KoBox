@@ -7,6 +7,16 @@ import { ExecFileRunner } from '../../../../src/infrastructure/system/CommandRun
 // ExecFileRunner shells out for real here (node:child_process execFile with a
 // harmless binary) — the env overlay is precisely the part a fake cannot prove.
 describe('ExecFileRunner', () => {
+  it('should_say_a_command_was_stopped_for_taking_too_long', async () => {
+    // node's own message ("Command failed: <argv>") hid the kill: two CI runs
+    // read as a failed systemctl reload when the reload had only been slow
+    const runner = new ExecFileRunner();
+
+    await expect(
+      runner.run({ command: process.execPath, args: ['-e', 'setTimeout(() => {}, 5000)'], timeoutMs: 200 }),
+    ).rejects.toThrow(/timed out after 200 ms/);
+  });
+
   it('should_pass_the_env_overlay_to_the_child_process', async () => {
     const runner = new ExecFileRunner();
 

@@ -62,17 +62,25 @@ export async function runAllowing(
 
 export class ExecFileRunner implements CommandRunner {
   run(request: CommandRequest): Promise<CommandResult> {
+    const timeoutMs = request.timeoutMs ?? 60_000;
     return new Promise((resolve, reject) => {
       const child = execFile(
         request.command,
         [...request.args],
         {
           encoding: 'utf8',
-          timeout: request.timeoutMs ?? 60_000,
+          timeout: timeoutMs,
           ...(request.env !== undefined && { env: { ...process.env, ...request.env } }),
           ...(request.cwd !== undefined && { cwd: request.cwd }),
         },
         (error, stdout, stderr) => {
+          if (error?.killed === true) {
+            // node only says "Command failed", which reads as the command's own failure
+            reject(
+              new Error(`${request.command} ${request.args.join(' ')} timed out after ${String(timeoutMs)} ms`),
+            );
+            return;
+          }
           if (error && typeof error.code !== 'number') {
             // spawn failure (ENOENT, timeout kill) — not a command exit code
             reject(error instanceof Error ? error : new Error('spawn failed'));
