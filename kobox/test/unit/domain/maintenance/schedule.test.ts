@@ -38,7 +38,7 @@ describe('SCHEDULED_JOBS', () => {
     expect(bySubcommand.get('pause-downloads-when-full')?.schedule.value).toBe('*/2 * * * *');
     // hourly, so a long night is reported once it has ended, whatever its hour
     expect(bySubcommand.get('report-nightly-upgrades')?.schedule.value).toBe('15 * * * *');
-    expect(await scheduledJobs()).toHaveLength(13);
+    expect(await scheduledJobs()).toHaveLength(15);
   });
 
   it('should_only_reference_shell_safe_kobox_subcommands', async () => {
@@ -48,6 +48,14 @@ describe('SCHEDULED_JOBS', () => {
   });
 
   // a page that says when something runs next reads it from this table
+  // Monday evening the members hear of a restart; Tuesday 05:00 it happens
+  it('should_announce_a_restart_on_monday_evening_and_open_the_window_on_tuesday_morning', async () => {
+    const { scheduleOf } = await import('../../../../src/domain/maintenance/schedule.js');
+
+    expect(scheduleOf('announce-restart')?.value).toBe('0 18 * * 1');
+    expect(scheduleOf('weekly-maintenance')?.value).toBe('0 5 * * 2');
+  });
+
   it('should_find_the_schedule_of_a_subcommand_or_nothing', async () => {
     const { scheduleOf } = await import('../../../../src/domain/maintenance/schedule.js');
 

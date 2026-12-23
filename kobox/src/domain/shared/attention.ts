@@ -19,23 +19,49 @@ const NEEDS_AN_ADMIN: ReadonlySet<string> = new Set<
   'DownloadsPausedForFullSpace',
   'SystemUpdatesFailed',
   'SystemUpdatesStalled',
+  'WeeklyMaintenanceStopped',
 ]);
 
-// What the operator asked to hear of and no admin has to act on: the updates
-// Debian installed overnight. Their own channels only, never every admin's mail.
+// for the operator alone whatever they carry
 const FOR_THE_OPERATOR: ReadonlySet<string> = new Set<MaintenanceEvent['type']>([
   'SystemUpdatesInstalled',
+  'KoboxUpgraded',
+  'WeeklyMaintenanceSkipped',
 ]);
 
-export function concernsTheOperatorAlone(event: { readonly type: string }): boolean {
-  return FOR_THE_OPERATOR.has(event.type);
+// the fields some events are judged by, beyond their type
+interface JudgedEvent {
+  readonly type: string;
+  readonly outcome?: string;
+  readonly reason?: string;
+  readonly problems?: readonly string[];
+}
+
+// Events whose urgency depends on what they carry: true calls for an admin,
+// false is for the operator alone, undefined is not one of them.
+function urgencyOf(event: JudgedEvent): boolean | undefined {
+  switch (event.type) {
+    // only a held-back upgrade the operator has to make room for
+    case 'KoboxUpgradeHeldBack':
+      return event.reason === 'not-enough-space';
+    case 'BoxRestarted':
+      return (event.problems ?? []).length > 0;
+    default:
+      return undefined;
+  }
+}
+
+// What the operator asked to hear of and no admin has to act on: what the
+// nights and the Tuesday window did. Their own channels only.
+export function concernsTheOperatorAlone(event: JudgedEvent): boolean {
+  return urgencyOf(event) === false || FOR_THE_OPERATOR.has(event.type);
 }
 
 // Takes any event: one of a type not listed is simply not urgent. A firewall
 // is urgent only when the new ruleset did not hold and was rolled back.
-export function callsForAnAdmin(event: { readonly type: string; readonly outcome?: string }): boolean {
+export function callsForAnAdmin(event: JudgedEvent): boolean {
   if (event.type === 'FirewallApplied') {
     return event.outcome === 'rolled-back';
   }
-  return NEEDS_AN_ADMIN.has(event.type);
+  return urgencyOf(event) ?? NEEDS_AN_ADMIN.has(event.type);
 }

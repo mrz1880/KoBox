@@ -70,6 +70,11 @@ const EVERY_EVENT: readonly AnyDomainEvent[] = [
   { type: 'SystemUpdatesInstalled', packages: ['libc6', 'openssl'], rebootRequired: true },
   { type: 'SystemUpdatesFailed', errors: ['Installing the upgrades failed!'] },
   { type: 'SystemUpdatesStalled', lastRunAt: '2026-12-23 04:30:05' },
+  { type: 'KoboxUpgraded', from: 'aaaaaaaaaaaa', to: 'bbbbbbbbbbbb' },
+  { type: 'KoboxUpgradeHeldBack', reason: 'ci-not-passed', sha: 'bbbbbbbbbbbb' },
+  { type: 'WeeklyMaintenanceStopped', step: 'install', detail: 'nginx -t failed' },
+  { type: 'WeeklyMaintenanceSkipped', reason: 'a-job-was-running' },
+  { type: 'BoxRestarted', problems: [] },
 ];
 
 describe('formatEvent', () => {
@@ -407,6 +412,48 @@ describe('the nightly upgrades in a notice', () => {
 
     expect(formatted.title).toContain('The system updates failed overnight');
     expect(formatted.body).toContain('error message: dpkg was interrupted');
+    expect(formatted.priority).toBe('high');
+  });
+});
+
+describe('the Tuesday window in a notice', () => {
+  it('should_name_the_release_kobox_moved_to', () => {
+    const formatted = formatEvent({ type: 'KoboxUpgraded', from: 'aaaaaaaaaaaaaaaa', to: 'bbbbbbbbbbbbbbbb' }, context);
+
+    expect(formatted.title).toContain('KoBox upgraded to bbbbbbbb');
+    expect(formatted.body).toContain('aaaaaaaa');
+  });
+
+  it('should_say_why_the_newest_release_could_not_be_looked_up', () => {
+    const formatted = formatEvent(
+      { type: 'KoboxUpgradeHeldBack', reason: 'release-unknown', detail: 'GitHub answered 503' },
+      context,
+    );
+
+    expect(formatted.title).toContain('KoBox could not look up its newest release');
+    expect(formatted.body).toContain('GitHub answered 503');
+  });
+
+  it('should_say_where_a_failed_window_stopped_and_that_the_box_did_not_restart', () => {
+    const formatted = formatEvent(
+      { type: 'WeeklyMaintenanceStopped', step: 'install', detail: 'nginx -t failed' },
+      context,
+    );
+
+    expect(formatted.title).toContain('The Tuesday maintenance stopped at the install');
+    expect(formatted.body).toContain('nginx -t failed');
+    expect(formatted.body).toContain('The box was not restarted');
+    expect(formatted.priority).toBe('high');
+  });
+
+  it('should_list_what_did_not_come_back_after_a_restart', () => {
+    const formatted = formatEvent(
+      { type: 'BoxRestarted', problems: ['rTorrent is not running for alice'] },
+      context,
+    );
+
+    expect(formatted.title).toContain('The box restarted with 1 problem');
+    expect(formatted.body).toContain('rTorrent is not running for alice');
     expect(formatted.priority).toBe('high');
   });
 });

@@ -437,6 +437,9 @@ export class JobWorker {
       case 'report-nightly-upgrades':
         await this.deps.maintenance.reportNightlyUpgrades.execute();
         return job;
+      case 'announce-restart':
+        await this.deps.maintenance.announceRestart.execute();
+        return job;
       case 'run-speedtest':
         await this.deps.maintenance.runSpeedtest.execute();
         return job;
