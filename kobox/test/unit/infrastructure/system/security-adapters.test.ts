@@ -212,7 +212,21 @@ describe('NetworkServiceAdapter', () => {
     expect(runner.commandLines()).toContain('systemctl reload-or-restart fail2ban');
 
     runner.on('systemctl reload-or-restart fail2ban', { exitCode: 1, stderr: 'boom' });
-    await expect(adapter.reloadFail2ban()).rejects.toThrow('boom');
+    runner.on('systemctl restart fail2ban', { exitCode: 1, stderr: 'still broken' });
+    await expect(adapter.reloadFail2ban()).rejects.toThrow('still broken');
+  });
+
+  it('should_restart_fail2ban_when_it_just_started_and_cannot_take_a_reload_yet', async () => {
+    // the unit says started before its server listens: a reload in that
+    // second fails with "Could not find server" (boot, a Debian upgrade)
+    const runner = new PrefixRunner();
+    runner.on('systemctl list-unit-files fail2ban.service', { stdout: 'fail2ban.service enabled\n' });
+    runner.on('systemctl reload-or-restart fail2ban', { exitCode: 1, stderr: 'Job for fail2ban.service failed.' });
+    const adapter = new NetworkServiceAdapter(runner, logger);
+
+    await adapter.reloadFail2ban();
+
+    expect(runner.commandLines()).toContain('systemctl restart fail2ban');
   });
 
   it('should_reload_the_three_openvpn_server_instances_when_the_template_exists', async () => {

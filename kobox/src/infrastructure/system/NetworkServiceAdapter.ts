@@ -27,9 +27,22 @@ export class NetworkServiceAdapter implements NetworkServicePort, NetworkService
     private readonly options: NetworkServiceOptions = DEFAULT_OPTIONS,
   ) {}
 
+  // fail2ban.service says started before its server listens, so a reload in
+  // the seconds after a start (boot, a Debian upgrade) fails with "Could not
+  // find server". A restart reads the same configuration and keeps the bans,
+  // which fail2ban stores in its database; only a failed restart is breakage.
   async reloadFail2ban(): Promise<void> {
-    if (await this.unitExists('fail2ban')) {
+    if (!(await this.unitExists('fail2ban'))) {
+      return;
+    }
+    try {
       await this.run('systemctl', ['reload-or-restart', 'fail2ban']);
+    } catch (error) {
+      this.logger.warn(
+        { unit: 'fail2ban', detail: error instanceof Error ? error.message : String(error) },
+        'reload refused, restarting instead',
+      );
+      await this.run('systemctl', ['restart', 'fail2ban']);
     }
   }
 
