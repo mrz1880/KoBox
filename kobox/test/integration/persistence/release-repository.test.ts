@@ -60,4 +60,13 @@ describe('SqliteReleaseRepository', () => {
     expect((await repo.findByState('staged'))?.ref).toBe('v1.0.0');
     expect(await repo.list()).toHaveLength(2);
   });
+
+  it('should_forget_a_release_whose_tree_was_removed', async () => {
+    const old = await repo.record('v1.0.0', '/opt/kobox/releases/aaa', '2026-07-25 09:00:00');
+    await repo.record('v2.0.0', '/opt/kobox/releases/bbb', '2026-07-25 10:00:00');
+
+    await repo.forget(old);
+
+    expect((await repo.list()).map((row) => row.ref)).toEqual(['v2.0.0']);
+  });
 });

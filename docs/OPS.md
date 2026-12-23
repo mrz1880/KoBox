@@ -97,6 +97,10 @@ What `--to` does, in order — any failure leaves the running release untouched:
 4. **Backup the DB**, then run the staged build's `kobox migrate`.
 5. Flip the `/opt/kobox/current` symlink atomically and restart the worker.
    If it does not come back within ~10 s, flip back automatically and fail loudly.
+6. Remove every other release tree and its ledger row, except the one just
+   left (the rollback target). Each tree holds a checkout with its
+   `node_modules` and build, and the Tuesday window adds one a week. A tree
+   that will not go away is left for the next upgrade, never an error.
 
 The `releases` table is the ledger (`staged/current/previous/failed`). Rules:
 
