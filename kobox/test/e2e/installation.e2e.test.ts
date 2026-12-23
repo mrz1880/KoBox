@@ -732,9 +732,13 @@ describe.skipIf(!onDebianAsRoot)('E2E: fresh Debian 13 -> bootstrap -> full stac
       expect(readdirSync('/var/www/rutorrent/conf/users').sort()).toEqual(membersSettings);
       // the files the installer renders inside the tree are there again
       expect(existsSync('/var/www/rutorrent/conf/config.local.php')).toBe(true);
-      // and nginx still serves it: the fresh tree is not shut to the web server
-      const page = sh('curl', ['-ks', '-o', '/dev/null', '-w', '%{http_code}', 'https://127.0.0.1:8189/ru/']).trim();
-      expect(page).toBe('401');
+      // and nginx still serves it: the fresh tree is not shut to the web server.
+      // The install has just restarted the portal, which nginx asks before
+      // serving ruTorrent: until it listens again nginx answers 500.
+      const page = (): string =>
+        sh('curl', ['-ks', '-o', '/dev/null', '-w', '%{http_code}', 'https://127.0.0.1:8189/ru/']).trim();
+      await waitFor('the portal answers nginx again', () => page() !== '500', 30_000);
+      expect(page()).toBe('401');
       expect(existsSync('/var/www/rutorrent.previous/conf/.keep')).toBe(true);
     },
     INSTALL_TIMEOUT_MS,
