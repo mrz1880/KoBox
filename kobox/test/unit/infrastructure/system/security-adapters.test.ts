@@ -229,6 +229,19 @@ describe('NetworkServiceAdapter', () => {
     expect(runner.commandLines()).toContain('systemctl restart fail2ban');
   });
 
+  it('should_give_a_reload_a_minute_before_calling_it_failed', async () => {
+    // stopping systemctl does not stop the reload systemd is running: a short
+    // budget only turned a slow reload into a failed job
+    const runner = new PrefixRunner();
+    runner.on('systemctl list-unit-files nginx.service', { stdout: 'nginx.service enabled\n' });
+    const adapter = new NetworkServiceAdapter(runner, logger);
+
+    await adapter.reloadNginx();
+
+    const reload = runner.calls.find((call) => call.args.join(' ') === 'reload nginx');
+    expect(reload?.timeoutMs).toBe(60_000);
+  });
+
   it('should_reload_the_three_openvpn_server_instances_when_the_template_exists', async () => {
     const runner = new PrefixRunner();
     runner.on('systemctl list-unit-files openvpn-server@.service', {
