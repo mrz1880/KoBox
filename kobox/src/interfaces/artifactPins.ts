@@ -45,6 +45,18 @@ export function parsePinsFile(text: string): PinsFile {
   return parsed.data;
 }
 
+// The portal reads the pins only to know which pages to offer: a file it
+// cannot read means no pin, said once, rather than a portal that will not
+// start. Installing still goes through parsePinsFile and fails loudly.
+export function pinsFileOrNone(read: () => string, onProblem: (detail: string) => void): PinsFile {
+  try {
+    return parsePinsFile(read());
+  } catch (error) {
+    onProblem(error instanceof Error ? error.message : String(error));
+    return {};
+  }
+}
+
 // where each component's pin once lived, to tell an operator it is no longer read
 const FORMER_VARIABLES: Readonly<Record<keyof PinsFile, string>> = {
   rutorrent: 'KOBOX_RUTORRENT',

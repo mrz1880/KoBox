@@ -1,6 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { artifactPinsFrom, parsePinsFile } from '../../../src/interfaces/artifactPins.js';
+import {
+  artifactPinsFrom,
+  parsePinsFile,
+  pinsFileOrNone,
+} from '../../../src/interfaces/artifactPins.js';
 
 const PINS_FILE = JSON.stringify({
   rutorrent: { url: 'https://example.net/rutorrent.tar.gz', sha256: 'a'.repeat(64) },
@@ -67,5 +71,23 @@ describe('the pinned releases a box installs', () => {
 
     expect(Object.keys(shipped).sort()).toEqual(['nanomon', 'nextcloud', 'nextcloudSso', 'rutorrent', 'speedtest']);
   });
-});
 
+  it('should_read_no_pin_and_say_why_when_the_file_is_broken', () => {
+    // the portal reads the file at start-up: a broken one must not take it down
+    const problems: string[] = [];
+
+    const file = pinsFileOrNone(() => '{ not json', (problem) => problems.push(problem));
+
+    expect(file).toEqual({});
+    expect(problems).toHaveLength(1);
+  });
+
+  it('should_read_a_sound_file_as_it_is_without_a_word', () => {
+    const problems: string[] = [];
+
+    const file = pinsFileOrNone(() => PINS_FILE, (problem) => problems.push(problem));
+
+    expect(file).toEqual(parsePinsFile(PINS_FILE));
+    expect(problems).toEqual([]);
+  });
+});
