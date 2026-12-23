@@ -12,6 +12,8 @@ describe('what calls for an admin', () => {
     'TrackerDied',
     'AbnormalAuthRate',
     'DownloadsPausedForFullSpace',
+    'SystemUpdatesFailed',
+    'SystemUpdatesStalled',
   ])(
     'should_interrupt_the_admin_for_%s',
     (type) => {
@@ -37,6 +39,7 @@ describe('what calls for an admin', () => {
     'PasswordResetRequested',
     'TrackerDiscovered',
     'TrackerCertRenewed',
+    'SystemUpdatesInstalled',
     'DynDnsAddressChanged',
     'FairUseBreached',
     'UserThrottled',

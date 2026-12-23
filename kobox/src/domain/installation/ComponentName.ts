@@ -18,8 +18,10 @@ export const COMPONENT_NAMES = [
   'fail2ban',
   'openvpn',
   'postfix',
-  // operations: scheduled jobs, certificates, blocklist enforcement in the kernel
+  // operations: scheduled jobs, Debian's nightly updates, certificates,
+  // blocklist enforcement in the kernel
   'scheduler',
+  'unattended-upgrades',
   'letsencrypt',
   'ipset',
   // portal and member access

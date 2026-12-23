@@ -238,6 +238,9 @@ export const buildJob = {
   checkPackageUpdates(): Job {
     return parseJob('check-package-updates', {});
   },
+  reportNightlyUpgrades(): Job {
+    return parseJob('report-nightly-upgrades', {});
+  },
   applyPackageUpdates(): Job {
     return parseJob('apply-package-updates', {});
   },

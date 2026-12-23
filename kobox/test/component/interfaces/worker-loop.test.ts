@@ -209,6 +209,8 @@ interface World {
   hashQueue: FakeHashQueue;
   memberDownloads: FakeMemberDownloads;
   notifications: FakeNotifications;
+  // unattended-upgrades' log as the box would hold it
+  nightlyLog: { text: string };
   cleanupReports: InMemoryCleanupReportRepository;
   spacePreferences: InMemorySpacePreferenceRepository;
   seedRule: InMemorySeedRuleRepository;
@@ -507,6 +509,8 @@ beforeEach(() => {
   });
   const mailTransport = new RecordingMailTransport();
   const backupHost = new FakeBackupHost();
+  const nightlyLog = { text: '' };
+  let nightlyReported: string | undefined;
   const maintenanceUseCases = buildMaintenanceUseCases({
     outbox,
     transport: mailTransport,
@@ -526,6 +530,16 @@ beforeEach(() => {
     opener: new ReversibleSealOpener(),
     files: new FakeRtorrentConfig(),
     installHost: new FakeInstallHost(),
+    nightlyUpgrades: {
+      read: () => Promise.resolve(nightlyLog.text),
+      required: () => Promise.resolve(false),
+      last: () => Promise.resolve(nightlyReported),
+      record: (key: string) => {
+        nightlyReported = key;
+        return Promise.resolve();
+      },
+    },
+    maintenanceNotifications: notifications,
     clock: () => '2026-07-25 10:00:00',
   });
   const warnings: World['warnings'] = [];
@@ -581,6 +595,7 @@ beforeEach(() => {
     hashQueue,
     memberDownloads,
     notifications,
+    nightlyLog,
     cleanupReports,
     spacePreferences,
     seedRule,
@@ -1454,6 +1469,23 @@ describe('space jobs', () => {
     expect(world.notifications.published).toContainEqual(
       expect.objectContaining({ type: 'DownloadsPausedForFullSpace', username: 'alice', paused: 1 }),
     );
+  });
+
+  it('should_report_what_debian_installed_overnight', async () => {
+    world.nightlyLog.text = [
+      '2026-07-25 04:30:05,123 INFO Starting unattended upgrades script',
+      '2026-07-25 04:30:10,201 INFO Packages that will be upgraded: libc6',
+      '2026-07-25 04:31:02,950 INFO All upgrades installed',
+    ].join('\n');
+    await world.queue.enqueue(parseJob('report-nightly-upgrades', {}));
+
+    await world.worker.drain();
+
+    expect(world.notifications.published).toContainEqual({
+      type: 'SystemUpdatesInstalled',
+      packages: ['libc6'],
+      rebootRequired: false,
+    });
   });
 
   it('should_log_a_member_whose_cleanup_list_could_not_be_refreshed', async () => {

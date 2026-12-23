@@ -281,6 +281,7 @@ export function followUpsOf(completed: CompletedJob): readonly FollowUp[] {
     case 'capture-service-log':
     case 'check-package-updates':
     case 'apply-package-updates':
+    case 'report-nightly-upgrades':
     case 'run-speedtest':
     case 'run-backup':
     case 'apply-ipset':

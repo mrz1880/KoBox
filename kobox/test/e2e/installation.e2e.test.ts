@@ -680,6 +680,16 @@ describe.skipIf(!onDebianAsRoot)('E2E: fresh Debian 13 -> bootstrap -> full stac
     INSTALL_TIMEOUT_MS,
   );
 
+  // the drop-in only counts once systemd has read it: asked of systemd itself
+  it('should_have_debian_install_its_updates_at_04_30_without_restarting', () => {
+    const calendar = sh('systemctl', ['show', 'apt-daily-upgrade.timer', '-p', 'TimersCalendar', '--value']);
+    expect(calendar).toContain('*-*-* 04:30:00');
+    expect(calendar).not.toContain('06:00');
+    const config = sh('apt-config', ['dump', 'Unattended-Upgrade']);
+    expect(config).toContain('Unattended-Upgrade::Automatic-Reboot "false";');
+    expect(config).toContain('origin=Debian,codename=${distro_codename}-updates');
+  });
+
   it('should_install_the_command_its_own_cron_entries_call', () => {
     // Every scheduled job on a real box invoked /usr/local/bin/kobox and
     // nothing created it, so all of them silently did nothing: no mail flush,

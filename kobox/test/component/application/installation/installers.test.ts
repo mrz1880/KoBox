@@ -11,6 +11,7 @@ import {
   type ComponentInstaller,
   type InstallerContext,
 } from '../../../../src/application/installation/installers.js';
+import { renderUnattendedUpgrades } from '../../../../src/domain/maintenance/unattendedUpgradesRendering.js';
 import type { CertbotRequest } from '../../../../src/application/maintenance/CertbotPort.js';
 import { RenderFail2ban } from '../../../../src/application/security/RenderFail2ban.js';
 import type { SecuritySettings } from '../../../../src/application/security/settings.js';
@@ -108,6 +109,7 @@ function buildWorld(overrides?: {
     sso?: { url: string; sha256: string };
   };
   speedtestPin?: 'none';
+  autoUpdates?: 'on' | 'off';
   letsencrypt?: { domain: string; email: string; acmeUrl?: string };
 }): World {
   const packages = new FakePackages();
@@ -151,6 +153,7 @@ function buildWorld(overrides?: {
       currentLink: '/opt/kobox/current',
       koboxBin: '/usr/local/bin/kobox',
       manageAptSources: overrides?.manageAptSources ?? false,
+      autoUpdates: overrides?.autoUpdates ?? 'on',
       ...(overrides?.rutorrentPin !== 'none' && {
         rutorrentUrl: 'https://releases.example.net/rutorrent-4.3.9.tar.gz',
         rutorrentSha256: 'a'.repeat(64),
@@ -1216,7 +1219,7 @@ describe('installer catalog', () => {
       'apt-sources', 'bind', 'dnscrypt', 'fail2ban', 'ipset', 'kobox-core',
       'letsencrypt', 'nanomon', 'nextcloud', 'nfs', 'nginx', 'openvpn', 'portal', 'postfix',
       'quota', 'rtorrent', 'rutorrent', 'samba', 'scheduler', 'shellinabox', 'speedtest',
-      'sshd', 'tweaks',
+      'sshd', 'tweaks', 'unattended-upgrades',
     ]);
   });
 });
@@ -2213,6 +2216,37 @@ describe('speedtest installer: the vendored binary', () => {
 
     expect(world.host.contentAt('/var/tmp/kobox/librespeed-cli.tar.gz')).toBeUndefined();
     expect(world.host.contentAt('/etc/kobox/speedtest.sha256')).toBeUndefined();
+  });
+});
+
+describe('unattended-upgrades installer', () => {
+  it('should_install_every_stable_update_each_night_without_restarting', async () => {
+    const outcome = await installer(world, 'unattended-upgrades').install();
+
+    expect(outcome.state).toBe('installed');
+    expect(world.packages.installed).toContain('unattended-upgrades');
+    expect(world.host.contentAt('/etc/apt/apt.conf.d/52kobox-unattended-upgrades')).toContain(
+      'Unattended-Upgrade::Automatic-Reboot "false";',
+    );
+    expect(world.host.contentAt('/etc/systemd/system/apt-daily-upgrade.timer.d/kobox.conf')).toContain('04:30');
+    // the timers read their drop-ins only once systemd reloads
+    expect(world.systemd.log).toContain('daemon-reload');
+  });
+
+  it('should_leave_the_nights_alone_when_the_operator_switched_them_off', async () => {
+    // a box where they were on until now
+    const off = buildWorld({ autoUpdates: 'off' });
+    await off.host.apply(renderUnattendedUpgrades());
+
+    const outcome = await installer(off, 'unattended-upgrades').install();
+
+    expect(outcome).toEqual({
+      state: 'skipped',
+      reason: 'automatic updates switched off (KOBOX_AUTO_UPDATES=off): nothing installs at night',
+    });
+    expect(off.host.contentAt('/etc/apt/apt.conf.d/52kobox-unattended-upgrades')).toBeUndefined();
+    expect(off.host.contentAt('/etc/systemd/system/apt-daily-upgrade.timer.d/kobox.conf')).toBeUndefined();
+    expect(off.systemd.log).toContain('daemon-reload');
   });
 });
 

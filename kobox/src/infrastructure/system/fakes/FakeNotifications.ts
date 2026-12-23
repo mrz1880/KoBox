@@ -6,19 +6,22 @@ import type { TrackerEvent } from '../../../domain/tracker/events.js';
 import type { TrackerNotificationPort } from '../../../domain/tracker/ports.js';
 import type { NotificationPort } from '../../../domain/user/ports.js';
 import type { UserEvent } from '../../../domain/user/events.js';
+import type { MaintenanceEvent } from '../../../domain/maintenance/events.js';
+import type { MaintenanceNotificationPort } from '../../../application/maintenance/NightlyUpgradePorts.js';
 
-// One fake for all four notification ports: composition wires a single
+// One fake for all five notification ports: composition wires a single
 // adapter (console today, ntfy/email/discord in Phase 3) behind them.
 export class FakeNotifications
   implements
     NotificationPort,
     TrackerNotificationPort,
     SecurityNotificationPort,
-    SpaceNotificationPort
+    SpaceNotificationPort,
+    MaintenanceNotificationPort
 {
-  readonly published: (UserEvent | TrackerEvent | SecurityEvent | SpaceEvent)[] = [];
+  readonly published: (UserEvent | TrackerEvent | SecurityEvent | SpaceEvent | MaintenanceEvent)[] = [];
 
-  notify(event: UserEvent | TrackerEvent | SecurityEvent | SpaceEvent): Promise<void> {
+  notify(event: UserEvent | TrackerEvent | SecurityEvent | SpaceEvent | MaintenanceEvent): Promise<void> {
     this.published.push(event);
     return Promise.resolve();
   }

@@ -19,7 +19,8 @@ describe('SCHEDULED_JOBS', () => {
     expect(bySubcommand.get('update-blocklists')?.schedule.value).toBe('0 */6 * * *');
     expect(bySubcommand.get('renew-tracker-certs')?.schedule.value).toBe('10 0 * * *');
     expect(bySubcommand.get('run-backup')?.schedule.value).toBe('30 5 * * *');
-    // the update CHECK is scheduled; applying them never is
+    // the update CHECK is scheduled; the button applying them never is
+    // (unattended-upgrades installs them at night, outside KoBox's queue)
     expect(bySubcommand.get('check-package-updates')?.schedule.value).toBe('40 5 * * *');
     expect(bySubcommand.has('apply-package-updates')).toBe(false);
     // hourly: the pass itself decides whose hour it is
@@ -35,7 +36,9 @@ describe('SCHEDULED_JOBS', () => {
     // a full space kills rTorrent within seconds: its downloads are paused
     // within two minutes of crossing the line
     expect(bySubcommand.get('pause-downloads-when-full')?.schedule.value).toBe('*/2 * * * *');
-    expect(await scheduledJobs()).toHaveLength(12);
+    // hourly, so a long night is reported once it has ended, whatever its hour
+    expect(bySubcommand.get('report-nightly-upgrades')?.schedule.value).toBe('15 * * * *');
+    expect(await scheduledJobs()).toHaveLength(13);
   });
 
   it('should_only_reference_shell_safe_kobox_subcommands', async () => {
