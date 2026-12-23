@@ -1,5 +1,5 @@
 import type { GitPort } from '../../application/maintenance/GitPort.js';
-import { runOrThrow, type CommandRunner } from './CommandRunner.js';
+import { CommandFailedError, runOrThrow, type CommandRunner } from './CommandRunner.js';
 
 const GIT_TIMEOUT_MS = 120_000;
 
@@ -53,7 +53,16 @@ export class GitAdapter implements GitPort {
 
   async worktreeRemove(repoDir: string, path: string): Promise<void> {
     // --force: node_modules and build output make every staged tree dirty
-    await this.git(repoDir, ['worktree', 'remove', '--force', path]);
+    const request = {
+      command: 'git',
+      args: ['-C', repoDir, 'worktree', 'remove', '--force', path],
+      timeoutMs: GIT_TIMEOUT_MS,
+    };
+    const result = await this.runner.run(request);
+    // a tree a failed build already took away is as removed as it gets
+    if (result.exitCode !== 0 && !result.stderr.includes('is not a working tree')) {
+      throw new CommandFailedError(request, result);
+    }
   }
 
   async currentRef(repoDir: string): Promise<string> {

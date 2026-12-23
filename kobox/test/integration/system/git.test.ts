@@ -91,6 +91,15 @@ describe('GitAdapter (real git, scratch repos only)', () => {
     expect(existsSync(worktree)).toBe(false);
   });
 
+  it('should_count_a_worktree_already_gone_as_removed', async () => {
+    // a failed build already took its tree away: its ledger row must still go
+    await expect(git.worktreeRemove(clone, join(dir, 'releases', 'never-staged'))).resolves.toBeUndefined();
+  });
+
+  it('should_still_fail_when_git_refuses_for_another_reason', async () => {
+    await expect(git.worktreeRemove(join(dir, 'not-a-repo'), join(dir, 'releases', 'v1'))).rejects.toThrow();
+  });
+
   it('should_refuse_nothing_but_report_current_ref', async () => {
     expect(await git.currentRef(clone)).toMatch(/^[0-9a-f]{40}$/);
   });
