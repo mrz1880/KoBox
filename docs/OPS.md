@@ -617,8 +617,9 @@ the allowance does.
 ### Connecting an app (Sonarr, Radarr, a script)
 
 A program has no browser session, so it authenticates with **HTTP Basic**: the
-member's username, and an **app token** they issue from their Account page —
-never their password.
+member's username, and an **app token** they issue from their Account page,
+never their password. A member holds one token per program (up to 10), each
+under a name of their choosing, so throwing one away leaves the others working.
 
 ```
 host      <the box>            port 8189, TLS on
@@ -627,10 +628,12 @@ username  <the member>
 password  <the app token>
 ```
 
-The token is 32 bytes of CSPRNG. Only its sha256 is stored, so the portal shows
-it **once**, on the page that issued it, and can never show it again — issuing
-another replaces it, and *Throw it away* revokes it everywhere at once. A leaked
-download-client config therefore costs the member a token, not their account.
+The token is 32 bytes of CSPRNG. Only its sha256 is stored (table
+`app_tokens`), so the portal shows it **once**, on the page that issued it, and
+can never show it again. The list shows when each token was made and last used
+(to the hour), and *Throw it away* revokes one everywhere at once. A password
+change, by the member or an admin, revokes them all. A leaked download-client
+config therefore costs the member a token, not their account.
 
 > **Why not the account password.** MySB accepted it on this endpoint, so a
 > download-client settings file on another machine held credentials that also

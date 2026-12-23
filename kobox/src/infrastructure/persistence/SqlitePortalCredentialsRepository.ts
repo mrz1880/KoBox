@@ -24,7 +24,6 @@ export class SqlitePortalCredentialsRepository implements PortalCredentialsPort 
       ...(row.passwordHash !== null && { passwordHash: HashedPassword.parse(row.passwordHash) }),
       role: row.role,
       mustChangePassword: row.mustChangePassword === 1,
-      ...(row.appTokenHash !== null && { appTokenHash: row.appTokenHash }),
       ...(row.language !== null && { language: Language.parse(row.language) }),
       ...(row.twoStepSecret !== null && {
         twoStep: {
@@ -43,7 +42,6 @@ export class SqlitePortalCredentialsRepository implements PortalCredentialsPort 
       passwordHash: credentials.passwordHash?.value ?? null,
       role: credentials.role,
       mustChangePassword: credentials.mustChangePassword === true ? 1 : 0,
-      appTokenHash: credentials.appTokenHash ?? null,
       language: credentials.language?.value ?? null,
       twoStepSecret: credentials.twoStep?.secret.value ?? null,
       twoStepLastStep: credentials.twoStep?.lastStep ?? null,

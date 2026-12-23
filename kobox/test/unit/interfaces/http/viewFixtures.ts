@@ -19,7 +19,7 @@ export function accessFacts(overrides: Partial<AccessFacts> = {}): AccessFacts {
   return {
     username: 'alice',
     rtorrentPort: 45001,
-    hasAppToken: false,
+    appTokens: [],
     sshPort: 22,
     addresses: [],
     hostnames: [],

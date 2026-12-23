@@ -36,6 +36,7 @@ import { InMemoryTorrentInstanceRepository } from '../../../src/infrastructure/p
 import { InMemoryTorrentRepository } from '../../../src/infrastructure/persistence/InMemoryTorrentRepository.js';
 import { InMemoryTrackerRepository } from '../../../src/infrastructure/persistence/InMemoryTrackerRepository.js';
 import { InMemoryUserAddressRepository } from '../../../src/infrastructure/persistence/InMemoryUserAddressRepository.js';
+import { InMemoryAppTokenRepository } from '../../../src/infrastructure/persistence/InMemoryAppTokenRepository.js';
 import { InMemoryPortalCredentialsRepository } from '../../../src/infrastructure/persistence/InMemoryPortalCredentialsRepository.js';
 import { InMemoryPortalSessionRepository } from '../../../src/infrastructure/persistence/InMemoryPortalSessionRepository.js';
 import { InMemorySshKeyRepository } from '../../../src/infrastructure/persistence/InMemorySshKeyRepository.js';
@@ -364,6 +365,7 @@ beforeEach(() => {
     services,
     notifications,
     credentials,
+    appTokens: new InMemoryAppTokenRepository(),
     sessions,
     clock: () => '2026-07-25 10:00:00',
     // the ledger holds exactly the ports of the members the repository knows

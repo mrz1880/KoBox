@@ -7,6 +7,7 @@ import {
   type PortalWorld,
 } from './portalWorld.js';
 import { Username } from '../../../src/domain/user/Username.js';
+import { AppTokenName } from '../../../src/domain/portal/AppTokenName.js';
 import { FakeSessionTokens } from '../../../src/infrastructure/system/fakes/FakeSessionTokens.js';
 
 let world: PortalWorld;
@@ -240,17 +241,12 @@ describe('a machine presenting HTTP Basic', () => {
   async function withToken(): Promise<PortalWorld> {
     const world = await buildPortalWorld();
     const tokens = new FakeSessionTokens();
-    const alice = await world.credentials.find(Username.parse('alice'));
-    if (alice === undefined) throw new Error('alice has no portal login');
-    await world.credentials.save(
-      {
-        username: alice.username,
-        ...(alice.passwordHash !== undefined && { passwordHash: alice.passwordHash }),
-        role: 'user',
-        appTokenHash: tokens.hashToken(TOKEN),
-      },
-      NOW,
-    );
+    await world.appTokens.add({
+      username: Username.parse('alice'),
+      name: AppTokenName.parse('Sonarr'),
+      tokenHash: tokens.hashToken(TOKEN),
+      issuedAt: NOW,
+    });
     return world;
   }
 

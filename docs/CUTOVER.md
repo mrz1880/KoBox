@@ -88,7 +88,7 @@ Nothing comes over from MySB, so these are set again, per member, from what they
 Send this to members ahead of the day:
 
 - **New password**, then change it.
-- **Download clients** (Sonarr, Radarr, a script) driving rTorrent: issue an **app token** on the
+- **Download clients** (Sonarr, Radarr, a script) driving rTorrent: issue one **app token** each on the
   Account page and paste it where the password was (OPS, "Connecting an app"). The account
   password is not accepted there. Their remote path mapping
   (`/home/<member>/rtorrent/complete/<category>/`) keeps the same layout.

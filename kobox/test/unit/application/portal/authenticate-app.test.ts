@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { AuthenticateApp } from '../../../../src/application/portal/AuthenticateApp.js';
+import { AppTokenName } from '../../../../src/domain/portal/AppTokenName.js';
 import { MAX_LOGIN_FAILURES } from '../../../../src/domain/portal/policy.js';
 import type { PortalCredentials } from '../../../../src/domain/portal/ports.js';
 import { HashedPassword } from '../../../../src/domain/user/HashedPassword.js';
 import { Username } from '../../../../src/domain/user/Username.js';
+import { InMemoryAppTokenRepository } from '../../../../src/infrastructure/persistence/InMemoryAppTokenRepository.js';
 import { InMemoryLoginAttemptsRepository } from '../../../../src/infrastructure/persistence/InMemoryLoginAttemptsRepository.js';
 import { InMemoryPortalCredentialsRepository } from '../../../../src/infrastructure/persistence/InMemoryPortalCredentialsRepository.js';
 import { FakeSessionTokens } from '../../../../src/infrastructure/system/fakes/FakeSessionTokens.js';
@@ -13,9 +15,6 @@ const alice = Username.parse('alice');
 const TOKEN = 'a'.repeat(64);
 const HASH = HashedPassword.parse(`$6$salt$${'x'.repeat(43)}`);
 
-// `noToken` omits the key rather than setting it to undefined: with
-// exactOptionalPropertyTypes those are different things, and "never issued one"
-// is the absent case.
 async function world(
   overrides: Partial<PortalCredentials> = {},
   options: { noToken?: boolean } = {},
@@ -23,18 +22,21 @@ async function world(
   const credentials = new InMemoryPortalCredentialsRepository();
   const attempts = new InMemoryLoginAttemptsRepository();
   const tokens = new FakeSessionTokens();
+  const appTokens = new InMemoryAppTokenRepository();
   await credentials.save(
-    {
-      username: alice,
-      passwordHash: HASH,
-      role: 'user',
-      ...(options.noToken === true ? {} : { appTokenHash: tokens.hashToken(TOKEN) }),
-      ...overrides,
-    },
+    { username: alice, passwordHash: HASH, role: 'user', ...overrides },
     NOW,
   );
-  const useCase = new AuthenticateApp({ credentials, attempts, tokens, clock: () => NOW });
-  return { useCase, attempts, credentials };
+  if (options.noToken !== true) {
+    await appTokens.add({
+      username: alice,
+      name: AppTokenName.parse('Sonarr'),
+      tokenHash: tokens.hashToken(TOKEN),
+      issuedAt: NOW,
+    });
+  }
+  const useCase = new AuthenticateApp({ credentials, appTokens, attempts, tokens, clock: () => NOW });
+  return { useCase, attempts, credentials, appTokens, tokens };
 }
 
 describe('AuthenticateApp', () => {
@@ -98,5 +100,24 @@ describe('AuthenticateApp', () => {
     expect(await useCase.execute({ username: 'alice', token: 'too-short' })).toBeUndefined();
     // a value that was never a token is not a failed attempt against the account
     expect(await attempts.get(alice)).toBeUndefined();
+  });
+
+  it('should_refuse_a_token_presented_under_another_member_name', async () => {
+    const { useCase, credentials } = await world();
+    await credentials.save({ username: Username.parse('bob'), passwordHash: HASH, role: 'user' }, NOW);
+
+    expect(await useCase.execute({ username: 'bob', token: TOKEN })).toBeUndefined();
+  });
+
+  it('should_note_when_a_token_served_and_not_again_within_the_hour', async () => {
+    const { useCase, appTokens } = await world();
+
+    await useCase.execute({ username: 'alice', token: TOKEN });
+    expect((await appTokens.listFor(alice))[0]?.lastUsedAt).toBe(NOW);
+
+    await appTokens.recordUse((await appTokens.listFor(alice))[0]!.id, '2026-08-17 09:30:00');
+    await useCase.execute({ username: 'alice', token: TOKEN });
+    // half an hour old: left as it was, no write on every request
+    expect((await appTokens.listFor(alice))[0]?.lastUsedAt).toBe('2026-08-17 09:30:00');
   });
 });

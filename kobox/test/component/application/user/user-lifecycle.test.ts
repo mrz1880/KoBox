@@ -15,6 +15,7 @@ import {
   UserAlreadyExistsError,
   UserNotFoundError,
 } from '../../../../src/application/user/errors.js';
+import { AppTokenName } from '../../../../src/domain/portal/AppTokenName.js';
 import { Language } from '../../../../src/domain/portal/Language.js';
 import { EmailAddress } from '../../../../src/domain/user/EmailAddress.js';
 import { Password } from '../../../../src/domain/user/Password.js';
@@ -25,6 +26,7 @@ import { Quota } from '../../../../src/domain/user/Quota.js';
 import { Username } from '../../../../src/domain/user/Username.js';
 import { InMemoryPasswordLinkRepository } from '../../../../src/infrastructure/persistence/InMemoryPasswordLinkRepository.js';
 import { PasswordLink } from '../../../../src/domain/portal/PasswordLink.js';
+import { InMemoryAppTokenRepository } from '../../../../src/infrastructure/persistence/InMemoryAppTokenRepository.js';
 import { InMemoryPortalCredentialsRepository } from '../../../../src/infrastructure/persistence/InMemoryPortalCredentialsRepository.js';
 import { InMemoryPortalSessionRepository } from '../../../../src/infrastructure/persistence/InMemoryPortalSessionRepository.js';
 import { InMemoryDiskUsageRepository } from '../../../../src/infrastructure/persistence/InMemoryDiskUsageRepository.js';
@@ -130,6 +132,7 @@ interface World {
   services: FakeServiceControl;
   notifications: FakeNotifications;
   credentials: InMemoryPortalCredentialsRepository;
+  appTokens: InMemoryAppTokenRepository;
   sessions: InMemoryPortalSessionRepository;
   hasher: FakePasswordHasher;
   links: InMemoryPasswordLinkRepository;
@@ -162,6 +165,7 @@ beforeEach(() => {
   const services = new FakeServiceControl();
   const notifications = new FakeNotifications();
   const credentials = new InMemoryPortalCredentialsRepository();
+  const appTokens = new InMemoryAppTokenRepository();
   const sessions = new InMemoryPortalSessionRepository();
   const diskSamples = new InMemoryDiskUsageRepository();
   const gauges = new FakeQuotaGauges();
@@ -178,7 +182,7 @@ beforeEach(() => {
   const cleanupSnapshots = new InMemoryCleanupSnapshotRepository();
   const watched: World['watched'] = [];
   const deps = {
-    repo, accounts, quota, sftp, services, notifications, credentials, sessions,
+    repo, accounts, quota, sftp, services, notifications, credentials, appTokens, sessions,
     clock, hasher, logins: [samba, nextcloud], links,
   };
   world = {
@@ -524,15 +528,34 @@ describe('ChangePassword', () => {
     expect((await world.credentials.find(alice))?.language).toBe(Language.fr);
   });
 
-  it('should_revoke_the_app_token_so_one_issued_with_a_stolen_password_dies_too', async () => {
+  it('should_revoke_every_app_token_so_one_issued_with_a_stolen_password_dies_too', async () => {
     await world.createUser.execute(createUserCommand());
-    const stored = await world.credentials.find(alice);
-    if (stored === undefined) throw new Error('alice has no portal login');
-    await world.credentials.save({ ...stored, appTokenHash: 'c'.repeat(64) }, '2026-07-25 10:00:00');
+    for (const [name, hash] of [['Sonarr', 'c'], ['Radarr', 'd']] as const) {
+      await world.appTokens.add({
+        username: alice,
+        name: AppTokenName.parse(name),
+        tokenHash: hash.repeat(64),
+        issuedAt: '2026-07-25 10:00:00',
+      });
+    }
 
     await world.changePassword.execute({ username: alice, password: aPassword });
 
-    expect((await world.credentials.find(alice))?.appTokenHash).toBeUndefined();
+    expect(await world.appTokens.listFor(alice)).toEqual([]);
+  });
+
+  it('should_take_every_app_token_of_a_deleted_member_with_them', async () => {
+    await world.createUser.execute(createUserCommand());
+    await world.appTokens.add({
+      username: alice,
+      name: AppTokenName.parse('Sonarr'),
+      tokenHash: 'c'.repeat(64),
+      issuedAt: '2026-07-25 10:00:00',
+    });
+
+    await world.deleteUser.execute({ username: alice });
+
+    expect(await world.appTokens.listFor(alice)).toEqual([]);
   });
 
   it('should_revoke_live_sessions_so_a_stolen_cookie_dies_with_the_password', async () => {

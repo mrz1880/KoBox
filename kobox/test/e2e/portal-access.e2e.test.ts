@@ -273,16 +273,19 @@ describe.skipIf(!onDebianAsRoot)('E2E: portal login -> create user -> member sel
     const cookie = await login(MEMBER);
     const csrf = await csrfFrom('/access', cookie ?? '');
 
-    const issued = await fetch(`${BASE}/access/app-token`, {
+    const issued = await fetch(`${BASE}/access/app-tokens`, {
       method: 'POST',
       headers: { cookie: cookie ?? '', 'content-type': 'application/x-www-form-urlencoded' },
-      body: `_csrf=${encodeURIComponent(csrf)}`,
+      body: `_csrf=${encodeURIComponent(csrf)}&name=Sonarr`,
     });
+    const page = await issued.text();
     // anchored on the element that renders it: the CSRF token comes from the
     // same generator and is also 64 hex characters, so a bare pattern picks the
     // wrong one and proves nothing
-    const token = /<p class="mono">([a-f0-9]{64})<\/p>/.exec(await issued.text())?.[1];
+    const token = /<p class="mono">([a-f0-9]{64})<\/p>/.exec(page)?.[1];
     expect(token, 'the page must show the token exactly once').toBeDefined();
+    const revokePath = /action="(\/access\/app-tokens\/\d+\/revoke)"/.exec(page)?.[1];
+    expect(revokePath, 'the page lists the token it issued').toBeDefined();
 
     const basic = (secret: string): string =>
       `Basic ${Buffer.from(`${MEMBER}:${secret}`).toString('base64')}`;
@@ -302,7 +305,7 @@ describe.skipIf(!onDebianAsRoot)('E2E: portal login -> create user -> member sel
     expect(withPassword.headers.get('www-authenticate')).toBe('Basic realm="KoBox"');
 
     // and throwing it away stops it everywhere, at once
-    await fetch(`${BASE}/access/app-token/revoke`, {
+    await fetch(`${BASE}${revokePath ?? ''}`, {
       method: 'POST',
       headers: { cookie: cookie ?? '', 'content-type': 'application/x-www-form-urlencoded' },
       body: `_csrf=${encodeURIComponent(csrf)}`,

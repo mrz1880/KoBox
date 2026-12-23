@@ -312,8 +312,11 @@ function keysSentToTheCatalogue(): ReadonlySet<string> {
     member,
     accessFacts({
       sftpHost: 'seedbox.example.org',
-      hasAppToken: true,
-      freshToken: 'token',
+      appTokens: [
+        { id: 1, name: 'Sonarr', issuedAt: NOW, lastUsedAt: NOW },
+        { id: 2, name: 'Radarr', issuedAt: NOW },
+      ],
+      freshToken: { name: 'Radarr', value: 'token' },
       sshKey: SshPublicKey.parse(`${ED25519} laptop@home`),
       sshKeyAddedAt: NOW,
       addresses: ['203.0.113.20'],

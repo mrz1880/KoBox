@@ -50,6 +50,7 @@ import { InMemoryMailOutbox } from '../../../src/infrastructure/persistence/InMe
 import { InMemoryReleaseRepository } from '../../../src/infrastructure/persistence/InMemoryReleaseRepository.js';
 import { InMemoryTrackerRepository } from '../../../src/infrastructure/persistence/InMemoryTrackerRepository.js';
 import { InMemoryUserAddressRepository } from '../../../src/infrastructure/persistence/InMemoryUserAddressRepository.js';
+import { InMemoryAppTokenRepository } from '../../../src/infrastructure/persistence/InMemoryAppTokenRepository.js';
 import { InMemoryPortalCredentialsRepository } from '../../../src/infrastructure/persistence/InMemoryPortalCredentialsRepository.js';
 import { InMemoryPortalSessionRepository } from '../../../src/infrastructure/persistence/InMemoryPortalSessionRepository.js';
 import { InMemoryUserRepository } from '../../../src/infrastructure/persistence/InMemoryUserRepository.js';
@@ -152,6 +153,7 @@ export interface PortalWorld {
   readonly server: FastifyInstance;
   readonly users: InMemoryUserRepository;
   readonly credentials: InMemoryPortalCredentialsRepository;
+  readonly appTokens: InMemoryAppTokenRepository;
   readonly sessions: InMemoryPortalSessionRepository;
   readonly queue: RecordingQueue;
   readonly outbox: InMemoryMailOutbox;
@@ -185,6 +187,7 @@ export async function buildPortalWorld(
 ): Promise<PortalWorld> {
   const users = new InMemoryUserRepository();
   const credentials = new InMemoryPortalCredentialsRepository();
+  const appTokens = new InMemoryAppTokenRepository();
   const sessions = new InMemoryPortalSessionRepository();
   const attempts = new InMemoryLoginAttemptsRepository();
   const tokens = new FakeSessionTokens();
@@ -231,9 +234,10 @@ export async function buildPortalWorld(
     enterTwoStepCode: new EnterTwoStepCode(authDeps),
     twoStepSetup: new TwoStepSetup(authDeps),
     nowMs: () => Date.parse(`${NOW.replace(' ', 'T')}Z`),
-    issueAppToken: new IssueAppToken({ credentials, tokens, clock: () => NOW }),
+    issueAppToken: new IssueAppToken({ credentials, appTokens, tokens, clock: () => NOW }),
     authenticateApp: new AuthenticateApp({
       credentials,
+      appTokens,
       attempts,
       tokens,
       clock: () => NOW,
@@ -319,7 +323,7 @@ export async function buildPortalWorld(
     },
     NOW,
   );
-  return { server, users, credentials, sessions, queue, outbox, media, fairUse, diagnostics, instances, diskSamples, volumeSamples, cleanupSnapshots, cleanupReports, spacePreferences, seedRule, sshKeys, addresses, blocklists, totp, components, mailRelay, siteSettings, destinations, transfers, passwords };
+  return { server, users, credentials, appTokens, sessions, queue, outbox, media, fairUse, diagnostics, instances, diskSamples, volumeSamples, cleanupSnapshots, cleanupReports, spacePreferences, seedRule, sshKeys, addresses, blocklists, totp, components, mailRelay, siteSettings, destinations, transfers, passwords };
 }
 
 export interface AgentSession {

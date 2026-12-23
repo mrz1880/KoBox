@@ -1,4 +1,5 @@
 import type {
+  AppTokenRepository,
   PasswordLinkRepository,
   PortalCredentialsPort,
   SessionStorePort,
@@ -25,6 +26,7 @@ interface Deps {
   readonly services: ServiceControlPort;
   readonly notifications: NotificationPort;
   readonly credentials: PortalCredentialsPort;
+  readonly appTokens: Pick<AppTokenRepository, 'removeAllFor'>;
   readonly sessions: SessionStorePort;
   readonly logins: readonly ServiceLoginPort[];
   readonly links: PasswordLinkRepository;
@@ -52,6 +54,8 @@ export class DeleteUser {
     await accounts.deleteAccount(user.username);
     await sessions.deleteForUser(user.username);
     await credentials.delete(user.username);
+    // a token of a member who is gone would open a username someone reuses
+    await this.deps.appTokens.removeAllFor(user.username);
     // a link to choose the password of an account that is gone
     await this.deps.links.deleteForUser(user.username);
     await repo.delete(user.username);

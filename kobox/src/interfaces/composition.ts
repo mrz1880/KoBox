@@ -30,6 +30,7 @@ import { COMPONENT_CATALOG } from '../domain/installation/catalog.js';
 import { stampOf } from '../domain/shared/stamp.js';
 import { WallClockHour } from '../domain/sync/WallClockHour.js';
 import { EmailAddress } from '../domain/user/EmailAddress.js';
+import { SqliteAppTokenRepository } from '../infrastructure/persistence/SqliteAppTokenRepository.js';
 import { SqliteComponentRegistry } from '../infrastructure/persistence/SqliteComponentRegistry.js';
 import { AptPackageAdapter } from '../infrastructure/system/AptPackageAdapter.js';
 import {
@@ -761,6 +762,7 @@ export function buildPortalContainer(name: string): PortalContainer {
   const queue = new SqliteJobQueue(db);
   const portalCredentialsRepo = new SqlitePortalCredentialsRepository(db);
   const portalAttempts = new SqliteLoginAttemptsRepository(db);
+  const appTokens = new SqliteAppTokenRepository(db);
   const users = new SqliteUserRepository(db);
   const outbox = mailOutbox(db);
   const linkDeps = passwordLinkDeps(db, {
@@ -797,12 +799,14 @@ export function buildPortalContainer(name: string): PortalContainer {
     diagnostics: new SqliteDiagnosticsRepository(db),
     issueAppToken: new IssueAppToken({
       credentials: portalCredentialsRepo,
+      appTokens,
       tokens: new CryptoSessionTokens(),
       clock: nowStamp,
     }),
     // machines authenticate with a per-member token, never the account password
     authenticateApp: new AuthenticateApp({
       credentials: portalCredentialsRepo,
+      appTokens,
       attempts: portalAttempts,
       tokens: new CryptoSessionTokens(),
       clock: nowStamp,
@@ -942,6 +946,7 @@ export function buildContainer(name: string): Container {
     files: new RtorrentConfigAdapter(runner),
     kernel: new SysctlAdapter(runner),
     credentials,
+    appTokens: new SqliteAppTokenRepository(db),
     sessions,
     clock: nowStamp,
   });
