@@ -1,7 +1,7 @@
 import Database from 'better-sqlite3';
 import { execFile, execFileSync, type ExecFileSyncOptions } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { Resolver } from 'node:dns/promises';
 import { createServer as createHttpsServer, type Server } from 'node:https';
 import { tmpdir } from 'node:os';
@@ -49,6 +49,7 @@ let artifactServer: Server | undefined;
 let artifactSha = '';
 let dumpDir: string | undefined;
 let reservedPortsBefore = '';
+let nextArtifactSha = '';
 
 function sh(command: string, args: string[], options: ExecFileSyncOptions = {}): string {
   return execFileSync(command, args, { encoding: 'utf8', env, ...options }) as string;
@@ -111,6 +112,16 @@ function buildArtifactTarball(): Buffer {
   writeFileSync(join(src, 'conf/.keep'), '');
   const tarPath = join(fixtureDir, 'rutorrent.tar.gz');
   execFileSync('tar', ['-czf', tarPath, '-C', fixtureDir, 'rutorrent-src']);
+  return readFileSync(tarPath);
+}
+
+// the next ruTorrent release: its page changed, and it no longer ships conf/.keep
+function buildNextArtifactTarball(): Buffer {
+  const src = join(fixtureDir, 'rutorrent-next-src');
+  mkdirSync(join(src, 'conf'), { recursive: true });
+  writeFileSync(join(src, 'index.html'), '<html>ruTorrent fixture, next release</html>\n');
+  const tarPath = join(fixtureDir, 'rutorrent-next.tar.gz');
+  execFileSync('tar', ['-czf', tarPath, '-C', fixtureDir, 'rutorrent-next-src']);
   return readFileSync(tarPath);
 }
 
@@ -198,11 +209,18 @@ describe.skipIf(!onDebianAsRoot)('E2E: fresh Debian 13 -> bootstrap -> full stac
 
     const tarball = buildArtifactTarball();
     artifactSha = createHash('sha256').update(tarball).digest('hex');
+    const nextTarball = buildNextArtifactTarball();
+    nextArtifactSha = createHash('sha256').update(nextTarball).digest('hex');
     const tls = generateCert(ARTIFACT_HOST);
     artifactServer = createHttpsServer({ key: tls.key, cert: tls.cert }, (request, response) => {
       if (request.url === '/rutorrent.tar.gz') {
         response.writeHead(200);
         response.end(tarball);
+        return;
+      }
+      if (request.url === '/rutorrent-next.tar.gz') {
+        response.writeHead(200);
+        response.end(nextTarball);
         return;
       }
       response.writeHead(404);
@@ -234,7 +252,9 @@ describe.skipIf(!onDebianAsRoot)('E2E: fresh Debian 13 -> bootstrap -> full stac
       } catch { /* absent */ }
     }
     reservedPortsBefore = execFileSync('sysctl', ['-n', RESERVED_PORTS_KEY], { encoding: 'utf8' }).trim();
-    rmSync('/var/www/rutorrent', { recursive: true, force: true });
+    for (const tree of ['/var/www/rutorrent', '/var/www/rutorrent.previous', '/var/www/rutorrent.next']) {
+      rmSync(tree, { recursive: true, force: true });
+    }
   }, 120_000);
 
   afterAll(async () => {
@@ -689,6 +709,36 @@ describe.skipIf(!onDebianAsRoot)('E2E: fresh Debian 13 -> bootstrap -> full stac
     expect(config).toContain('Unattended-Upgrade::Automatic-Reboot "false";');
     expect(config).toContain('origin=Debian,codename=${distro_codename}-updates');
   });
+
+  // 2026-12-22, production: Nextcloud 35.0.4 extracted over 35.0.2 kept a
+  // migration the new release had dropped, and stopped on it
+  it(
+    'should_install_a_new_release_as_a_fresh_tree_keeping_the_members_settings',
+    async () => {
+      const membersSettings = readdirSync('/var/www/rutorrent/conf/users').sort();
+      expect(existsSync('/var/www/rutorrent/conf/.keep')).toBe(true);
+
+      await execFileAsync('node', [CLI, 'install', '--allow-non-ext4'], {
+        env: {
+          ...env,
+          KOBOX_RUTORRENT_URL: `https://${ARTIFACT_HOST}:${String(ARTIFACT_PORT)}/rutorrent-next.tar.gz`,
+          KOBOX_RUTORRENT_SHA256: nextArtifactSha,
+        },
+        timeout: INSTALL_TIMEOUT_MS,
+      });
+
+      expect(readFileSync('/var/www/rutorrent/index.html', 'utf8')).toContain('next release');
+      expect(existsSync('/var/www/rutorrent/conf/.keep')).toBe(false);
+      expect(readdirSync('/var/www/rutorrent/conf/users').sort()).toEqual(membersSettings);
+      // the files the installer renders inside the tree are there again
+      expect(existsSync('/var/www/rutorrent/conf/config.local.php')).toBe(true);
+      // and nginx still serves it: the fresh tree is not shut to the web server
+      const page = sh('curl', ['-ks', '-o', '/dev/null', '-w', '%{http_code}', 'https://127.0.0.1:8189/ru/']).trim();
+      expect(page).toBe('401');
+      expect(existsSync('/var/www/rutorrent.previous/conf/.keep')).toBe(true);
+    },
+    INSTALL_TIMEOUT_MS,
+  );
 
   it('should_install_the_command_its_own_cron_entries_call', () => {
     // Every scheduled job on a real box invoked /usr/local/bin/kobox and

@@ -68,9 +68,22 @@ export interface InstallHostPort {
   ensureFile(file: RenderedFile): Promise<boolean>;
   // creates the symlink only when absent; returns true when it was created
   ensureSymlink(linkPath: string, target: string): Promise<boolean>;
-  // any tar the host can read: gzip, bzip2, xz. The vendored releases do not
-  // agree on a compression, and assuming one silently excluded a component.
-  extractArchive(archive: string, destDir: string, layout: ArchiveLayout): Promise<void>;
+  // Installs a release as a fresh tree, never over the running one: what the
+  // new release dropped must not survive it. Any tar the host can read (gzip,
+  // bzip2, xz): the vendored releases do not agree on a compression. The
+  // paths in `keep` (relative to `dir`) are carried over from the running
+  // tree; the running tree is left beside it as `<dir>.previous`, replacing
+  // an older one.
+  replaceTree(
+    dir: string,
+    archive: string,
+    layout: ArchiveLayout,
+    keep: readonly string[],
+  ): Promise<void>;
+  // owner and mode kept; an existing destination is replaced
+  copyFile(source: string, destination: string): Promise<void>;
+  // undoes replaceTree: `<dir>.previous` serves again, the new tree is gone
+  restorePreviousTree(dir: string): Promise<void>;
   applySysctl(): Promise<void>;
   postconf(settings: Readonly<Record<string, string>>): Promise<void>;
   postmap(path: string): Promise<void>;

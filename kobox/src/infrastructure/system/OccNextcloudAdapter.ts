@@ -10,6 +10,8 @@ import type { Username } from '../../domain/user/Username.js';
 import { runOrThrow, type CommandRunner } from './CommandRunner.js';
 
 const OCC = '/var/www/nextcloud/occ';
+// an upgrade migrates the database and every app: minutes, not seconds
+const OCC_UPGRADE_TIMEOUT_MS = 900_000;
 
 // occ takes its arguments as argv, never as a shell line, so a member's name
 // reaches it as one token whatever it contains. The Username value object has
@@ -46,6 +48,21 @@ export class OccNextcloudAdapter implements NextcloudPort, FileIndexPort {
         '--data-dir=/var/lib/nextcloud/data',
       ]),
     );
+  }
+
+  async enterMaintenance(): Promise<void> {
+    await runOrThrow(this.runner, this.occ(['maintenance:mode', '--on']));
+  }
+
+  async leaveMaintenance(): Promise<void> {
+    await runOrThrow(this.runner, this.occ(['maintenance:mode', '--off']));
+  }
+
+  async upgrade(): Promise<void> {
+    await runOrThrow(this.runner, {
+      ...this.occ(['upgrade', '--no-interaction']),
+      timeoutMs: OCC_UPGRADE_TIMEOUT_MS,
+    });
   }
 
   // occ answers 0 for an app that was not enabled

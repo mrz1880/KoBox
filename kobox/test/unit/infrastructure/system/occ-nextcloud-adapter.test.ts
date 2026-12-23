@@ -166,3 +166,20 @@ describe('opening Nextcloud from the portal session', () => {
     ]);
   });
 });
+
+describe('moving Nextcloud to a new release', () => {
+  it('should_open_and_close_the_maintenance_window_and_upgrade_without_asking', async () => {
+    const runner = new RecordingRunner();
+    const nextcloud = new OccNextcloudAdapter(runner);
+
+    await nextcloud.enterMaintenance();
+    await nextcloud.upgrade();
+    await nextcloud.leaveMaintenance();
+
+    expect(runner.occArgs()).toEqual([
+      'maintenance:mode --on',
+      'upgrade --no-interaction',
+      'maintenance:mode --off',
+    ]);
+  });
+});

@@ -8,6 +8,9 @@ import type { Username } from '../../../domain/user/Username.js';
 // Records what occ would have been asked to do. Starts uninstalled, because
 // that is the state a fresh box is in and the one the installer has to handle.
 export class FakeNextcloud implements NextcloudPort {
+  // steps whose order matters, shared with other fakes by the test that reads it
+  constructor(readonly journal: string[] = []) {}
+
   private installed = false;
   readonly enabledApps: string[] = [];
   readonly users: string[] = [];
@@ -23,6 +26,26 @@ export class FakeNextcloud implements NextcloudPort {
   install(): Promise<void> {
     this.installed = true;
     return Promise.resolve();
+  }
+
+  // set by a test whose upgrade must fail, the way occ upgrade can
+  failUpgrade = false;
+
+  enterMaintenance(): Promise<void> {
+    this.journal.push('nextcloud maintenance on');
+    return Promise.resolve();
+  }
+
+  leaveMaintenance(): Promise<void> {
+    this.journal.push('nextcloud maintenance off');
+    return Promise.resolve();
+  }
+
+  upgrade(): Promise<void> {
+    this.journal.push('nextcloud upgrade');
+    return this.failUpgrade
+      ? Promise.reject(new Error('occ upgrade failed'))
+      : Promise.resolve();
   }
 
   servedAt: { host: string; port: number } | undefined;

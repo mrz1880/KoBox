@@ -1,6 +1,7 @@
 import { hostname } from 'node:os';
+import { dirname, join } from 'node:path';
 import { existsSync } from 'node:fs';
-import { mkdir, chmod, lstat, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, chmod, lstat, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import type { ArchiveLayout, InstallHostPort } from '../../domain/installation/ports.js';
 import type { RenderedFile } from '../../domain/shared/files.js';
 import { runOrThrow, type CommandRunner } from './CommandRunner.js';
@@ -90,6 +91,54 @@ export class InstallHostAdapter implements InstallHostPort {
       ],
       timeoutMs: HOST_TIMEOUT_MS,
     });
+  }
+
+  async replaceTree(
+    dir: string,
+    archive: string,
+    layout: ArchiveLayout,
+    keep: readonly string[],
+  ): Promise<void> {
+    const next = `${dir}.next`;
+    const previous = `${dir}.previous`;
+    await rm(next, { recursive: true, force: true });
+    await mkdir(next, { recursive: true });
+    await this.extractArchive(archive, next, layout);
+    for (const path of keep) {
+      if (!existsSync(join(dir, path))) {
+        continue;
+      }
+      await mkdir(dirname(join(next, path)), { recursive: true });
+      // cp -a, not fs.cp: the kept files belong to the web server user, and
+      // only -a carries their owner and mode across. A path already shipped
+      // by the release is replaced by the running one.
+      await rm(join(next, path), { recursive: true, force: true });
+      await runOrThrow(this.runner, {
+        command: 'cp',
+        args: ['-a', join(dir, path), join(next, path)],
+        timeoutMs: HOST_TIMEOUT_MS,
+      });
+    }
+    await rm(previous, { recursive: true, force: true });
+    if (existsSync(dir)) {
+      await rename(dir, previous);
+    }
+    await rename(next, dir);
+  }
+
+  async copyFile(source: string, destination: string): Promise<void> {
+    await mkdir(dirname(destination), { recursive: true });
+    await runOrThrow(this.runner, {
+      command: 'cp',
+      args: ['-a', source, destination],
+      timeoutMs: HOST_TIMEOUT_MS,
+    });
+  }
+
+  async restorePreviousTree(dir: string): Promise<void> {
+    // the abandoned release is removed outright: it is the one that failed
+    await rm(dir, { recursive: true, force: true });
+    await rename(`${dir}.previous`, dir);
   }
 
   async applySysctl(): Promise<void> {
