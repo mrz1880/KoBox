@@ -99,7 +99,12 @@ export type PlannedChange =
       readonly sha256: string;
     }
   // a new major a person has to look at: an issue, not a pull request
-  | { readonly component: PinnedComponent; readonly from: string; readonly nextMajor: string };
+  | { readonly component: PinnedComponent; readonly from: string; readonly nextMajor: string }
+  // a release KoBox builds itself (rTorrent): an issue saying which to build
+  | { readonly component: PinnedComponent; readonly from: string; readonly toBuild: string };
+
+// pinned as KoBox's own build of upstream's source, never as upstream's file
+const BUILT_BY_KOBOX: ReadonlySet<PinnedComponent> = new Set(['rtorrent']);
 
 // One entry per newer release to propose and per new major to flag, in the
 // pins file's order.
@@ -113,7 +118,9 @@ export async function planPins(text: string, upstream: UpstreamPort): Promise<Pl
     }
     const from = versionIn(pinned.url)?.toString() ?? '';
     const step = nextStep({ component, pinned: pinned.url, newest: await upstream.versions(component) });
-    if (step.kind === 'update') {
+    if (step.kind === 'update' && BUILT_BY_KOBOX.has(component)) {
+      plan.push({ component, from, toBuild: step.version });
+    } else if (step.kind === 'update') {
       plan.push({ component, from, to: step.version, ...(await upstream.release(component, step.version)) });
     }
     if (step.nextMajor !== undefined) {

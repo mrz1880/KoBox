@@ -29,6 +29,8 @@ const ON_GITHUB: Readonly<Record<Exclude<PinnedComponent, 'nextcloud'>, { projec
   nanomon: { project: 'https://github.com/mrz1880/nanomon', asset: /^nanomon-x86_64-unknown-linux-musl$/ },
   speedtest: { project: `${GITHUB}librespeed/speedtest-cli`, asset: /_linux_amd64\.tar\.gz$/ },
   nextcloudSso: { project: `${GITHUB}nextcloud-releases/user_saml`, asset: /^user_saml-v[\d.]+\.tar\.gz$/ },
+  // only its versions are read: KoBox builds the binary it pins
+  rtorrent: { project: `${GITHUB}rakshasa/rtorrent` },
 };
 
 // 'owner/name' of a project's url

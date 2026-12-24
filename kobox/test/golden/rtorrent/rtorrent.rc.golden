@@ -29,13 +29,13 @@ execute.throw = sh, -c, (cat, "mkdir -p ", (cfg.watch))
 execute.throw = sh, -c, (cat, "mkdir -p ", (cfg.torrents))
 
 ## Event hooks -> KoBox shims (typed job pipeline; zero logic in the shims)
-method.set_key = event.download.inserted_new, kobox_inserted_new, "execute2={sh,/home/alice/.rTorrent_inserted_new.sh,$d.hash=,$d.name=,$d.directory=,$d.loaded_file=,$d.custom2=,$d.custom1=,$d.is_private=}"
-method.set_key = event.download.finished, kobox_finished, "execute2={sh,/home/alice/.rTorrent_finished.sh,$d.hash=,$d.base_path=,$d.directory=,$d.name=,$d.loaded_file=,$d.custom1=}"
-method.set_key = event.download.erased, kobox_erased, "execute2={sh,/home/alice/.rTorrent_erased.sh,$d.hash=,$d.name=,$d.directory=}"
+method.set_key = event.download.inserted_new, kobox_inserted_new, "execute={sh,/home/alice/.rTorrent_inserted_new.sh,$d.hash=,$d.name=,$d.directory=,$d.loaded_file=,$d.custom2=,$d.custom1=,$d.is_private=}"
+method.set_key = event.download.finished, kobox_finished, "execute={sh,/home/alice/.rTorrent_finished.sh,$d.hash=,$d.base_path=,$d.directory=,$d.name=,$d.loaded_file=,$d.custom1=}"
+method.set_key = event.download.erased, kobox_erased, "execute={sh,/home/alice/.rTorrent_erased.sh,$d.hash=,$d.name=,$d.directory=}"
 
 ## Network
-network.port_range.set = 45001-45001
-network.port_random.set = 0
+network.listen.port.range.set = 45001-45001
+network.listen.port.random.set = 0
 network.http.capath.set = /etc/ssl/certs
 network.http.ssl_verify_peer.set = 1
 network.http.ssl_verify_host.set = 1
@@ -70,12 +70,9 @@ protocol.encryption.set = require,require_RC4,allow_incoming,try_outgoing,enable
 protocol.pex.set = 0
 dht.mode.set = disable
 
-## Misc
-encoding.add = utf8
-
 ## Scheduling
-schedule2 = low_diskspace,5,60,close_low_diskspace=500M
-schedule2 = session_save,240,300,((session.save))
+schedule = low_diskspace,5,60,close_low_diskspace=500M
+schedule = session_save,240,300,((session.save))
 
 ## Throttle
 throttle.global_up.max_rate.set_kb = 0
@@ -94,7 +91,10 @@ throttle.max_downloads.div.set = 0
 ## Logs
 log.execute = (cat, (cfg.logdir), "execute.log")
 log.open_file = "rtorrent", (cat, (cfg.logdir), "rtorrent.log")
-log.add_output = "notice", "rtorrent"
+# 0.16 logs by subsystem rather than by level: errors and events stand for
+# the former "notice" and above
+log.add_output = "errors", "rtorrent"
+log.add_output = "events", "rtorrent"
 
 ## PID file and config.d drop-ins
 execute.nothrow = sh, -c, (cat, "echo >", (session.path), "rtorrent.pid", " ", (system.pid))

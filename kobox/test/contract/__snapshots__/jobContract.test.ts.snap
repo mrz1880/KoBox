@@ -559,6 +559,12 @@ exports[`job contract > should_keep_the_wire_contract_stable 1`] = `
     ],
     "type": "object",
   },
+  "render-rtorrent-configs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object",
+  },
   "render-rutorrent-users": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "additionalProperties": false,

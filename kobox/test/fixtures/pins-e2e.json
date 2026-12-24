@@ -1,0 +1,6 @@
+{
+  "rtorrent": {
+    "url": "https://github.com/mrz1880/KoBox/releases/download/rtorrent-v0.16.31/rtorrent-0.16.31-trixie-amd64.tar.gz",
+    "sha256": "a909fe2000c915dff8d0855bcf3b8ddf35007a10281615f535761f474fd2b137"
+  }
+}

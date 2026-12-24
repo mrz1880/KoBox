@@ -408,7 +408,7 @@ beforeEach(() => {
     scripts,
     announcers: new FakeAnnouncerSink(),
     templates: loadRtorrentTemplates(),
-    settings: { koboxBin: '/usr/local/bin/kobox' },
+    settings: { koboxBin: '/usr/local/bin/kobox', rtorrentBinary: '/usr/bin/rtorrent' },
     nginx: new FakeNetworkServices(),
     rutorrentProfiles: new FakeRutorrentProfiles(),
     rutorrentPools: new FakeRutorrentPools(),
@@ -1619,6 +1619,20 @@ describe('space jobs', () => {
 
     expect(await world.queue.stateOf(id)).toBe('done');
     expect(await world.seedRule.get()).toEqual(SeedRule.of({ ratio: 1.5, days: 14 }));
+  });
+
+  // kobox install runs it: a member whose unit is not the one this release
+  // renders gets it back
+  it('should_render_every_member_s_rtorrent_in_one_job', async () => {
+    await world.direct.run(await createAliceJob());
+    await world.direct.run(buildJob.provisionRtorrent({ username: 'alice' }));
+    await world.services.removeUserService(alice);
+
+    const id = await world.queue.enqueue(parseJob('render-rtorrent-configs', {}));
+    await world.worker.processNext();
+
+    expect(await world.queue.stateOf(id)).toBe('done');
+    expect(world.services.unitContentFor(alice)).toContain('User=alice');
   });
 
   it('should_keep_the_rule_a_member_set_for_their_own_torrents', async () => {

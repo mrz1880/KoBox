@@ -20,6 +20,8 @@ export interface ArtifactPins {
   readonly nextcloudAdminPassword?: string;
   readonly nextcloudSsoUrl?: string;
   readonly nextcloudSsoSha256?: string;
+  readonly rtorrentUrl?: string;
+  readonly rtorrentSha256?: string;
 }
 
 const RELEASE = z.strictObject({
@@ -33,6 +35,7 @@ const PINS_FILE = z.strictObject({
   speedtest: RELEASE.optional(),
   nextcloud: RELEASE.optional(),
   nextcloudSso: RELEASE.optional(),
+  rtorrent: RELEASE.optional(),
 });
 
 export type PinsFile = z.infer<typeof PINS_FILE>;
@@ -58,7 +61,8 @@ export function pinsFileOrNone(read: () => string, onProblem: (detail: string) =
 }
 
 // where each component's pin once lived, to tell an operator it is no longer read
-const FORMER_VARIABLES: Readonly<Record<keyof PinsFile, string>> = {
+// (rTorrent came from Debian then, and was never pinned)
+const FORMER_VARIABLES: Readonly<Record<Exclude<keyof PinsFile, 'rtorrent'>, string>> = {
   rutorrent: 'KOBOX_RUTORRENT',
   nanomon: 'KOBOX_NANOMON',
   speedtest: 'KOBOX_SPEEDTEST',
@@ -79,7 +83,7 @@ export interface ResolvedPins {
 
 export function artifactPinsFrom(env: Record<string, string | undefined>, file: PinsFile): ResolvedPins {
   const pins: Record<string, string> = {};
-  for (const component of Object.keys(FORMER_VARIABLES) as (keyof PinsFile)[]) {
+  for (const component of PINS_FILE.keyof().options) {
     const release = file[component];
     if (release !== undefined) {
       pins[`${component}Url`] = release.url;

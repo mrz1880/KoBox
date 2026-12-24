@@ -18,9 +18,11 @@ services:
       - /run/lock
     environment:
       - KOBOX_DB=/var/lib/kobox/kobox.db
-      # no suite fetches a real release: each one that installs a vendored
-      # component writes its own pins file, pointing at a local fixture
-      - KOBOX_PINS_FILE=/opt/KoBox/kobox/test/fixtures/pins-none.json
+      # no suite fetches a real release but rTorrent, the build members run
+      # (placed once by test/e2e/support/rtorrentBuild.ts): each suite that
+      # installs a vendored component writes its own pins file, pointing at a
+      # local fixture
+      - KOBOX_PINS_FILE=/opt/KoBox/kobox/test/fixtures/pins-e2e.json
     stop_signal: SIGRTMIN+3
 
   # Local ACME fixture for the letsencrypt E2E — certbot NEVER talks to the

@@ -32,8 +32,8 @@ execute.throw = sh, -c, (cat, "mkdir -p ", (cfg.torrents))
 {{event_hooks}}
 
 ## Network
-network.port_range.set = {{port_range}}
-network.port_random.set = 0
+network.listen.port.range.set = {{port_range}}
+network.listen.port.random.set = 0
 network.http.capath.set = /etc/ssl/certs
 network.http.ssl_verify_peer.set = 1
 network.http.ssl_verify_host.set = 1
@@ -68,12 +68,9 @@ protocol.encryption.set = require,require_RC4,allow_incoming,try_outgoing,enable
 protocol.pex.set = 0
 dht.mode.set = disable
 
-## Misc
-encoding.add = utf8
-
 ## Scheduling
-schedule2 = low_diskspace,5,60,close_low_diskspace=500M
-schedule2 = session_save,240,300,((session.save))
+schedule = low_diskspace,5,60,close_low_diskspace=500M
+schedule = session_save,240,300,((session.save))
 
 ## Throttle
 throttle.global_up.max_rate.set_kb = 0
@@ -92,7 +89,10 @@ throttle.max_downloads.div.set = 0
 ## Logs
 log.execute = (cat, (cfg.logdir), "execute.log")
 log.open_file = "rtorrent", (cat, (cfg.logdir), "rtorrent.log")
-log.add_output = "notice", "rtorrent"
+# 0.16 logs by subsystem rather than by level: errors and events stand for
+# the former "notice" and above
+log.add_output = "errors", "rtorrent"
+log.add_output = "events", "rtorrent"
 
 ## PID file and config.d drop-ins
 execute.nothrow = sh, -c, (cat, "echo >", (session.path), "rtorrent.pid", " ", (system.pid))

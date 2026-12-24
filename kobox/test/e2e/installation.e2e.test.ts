@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import { execFile, execFileSync, type ExecFileSyncOptions } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { parsePinsFile } from '../../src/interfaces/artifactPins.js';
 import { Resolver } from 'node:dns/promises';
 import { createServer as createHttpsServer, type Server } from 'node:https';
 import { tmpdir } from 'node:os';
@@ -139,7 +140,7 @@ async function expectRtorrentStraightBackAfterItsPortWasOffered(username: string
   // member's may be even.)
   const unit = `rtorrent-${username}`;
   const rc = readFileSync(`/home/${username}/.rtorrent.rc`, 'utf8');
-  const torrentPort = Number(/network\.port_range\.set = (\d+)-/.exec(rc)?.[1]);
+  const torrentPort = Number(/network\.listen\.port\.range\.set = (\d+)-/.exec(rc)?.[1]);
   const scgiPort = Number(/network\.scgi\.open_port = 127\.0\.0\.1:(\d+)/.exec(rc)?.[1]);
   const socketsOn = (port: number, state: string): string =>
     sh('ss', ['-Htan', 'state', state, `( sport = :${String(port)} )`]).trim();
@@ -203,6 +204,8 @@ function ruTorrentPins(archive: string, sha256: string): string {
     path,
     JSON.stringify({
       rutorrent: { url: `https://${ARTIFACT_HOST}:${String(ARTIFACT_PORT)}/${archive}`, sha256 },
+      // the build members run, as every other suite gets it
+      rtorrent: parsePinsFile(readFileSync('test/fixtures/pins-e2e.json', 'utf8')).rtorrent,
     }),
   );
   return path;

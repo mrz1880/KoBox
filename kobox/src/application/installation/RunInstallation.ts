@@ -20,6 +20,9 @@ export const CONVERGENCE_JOBS = [
   'render-nfs-exports',
   'render-rutorrent-users',
   'reserve-member-ports',
+  // last: a new rTorrent build, placed by its component, starts with the
+  // config written for it, one restart per member
+  'render-rtorrent-configs',
 ] as const;
 
 export type ConvergenceJobType = (typeof CONVERGENCE_JOBS)[number];

@@ -146,6 +146,8 @@ describe('RunInstallation', () => {
       'render-rutorrent-users',
       // and the kernel's hold on their ports, which earlier releases did not render
       'reserve-member-ports',
+      // and each member's rTorrent, for the build this release pins
+      'render-rtorrent-configs',
     ]);
     expect(world.drained).toBe(1);
     expect((await world.registry.get(ComponentName.parse('sshd')))?.state.value).toBe('installed');
@@ -276,6 +278,8 @@ describe('RunInstallation', () => {
       'render-rutorrent-users',
       // and the kernel's hold on their ports, which earlier releases did not render
       'reserve-member-ports',
+      // and each member's rTorrent, for the build this release pins
+      'render-rtorrent-configs',
     ]);
   });
 });

@@ -88,6 +88,12 @@ describe('Version', () => {
     }
   });
 
+  // a vendored build reports the start of its pinned sha256 (speedtest,
+  // rTorrent): it begins with a letter one time in eight
+  it('should_parse_the_start_of_a_pinned_sum', () => {
+    expect(Version.parse('a909fe2000c9').value).toBe('a909fe2000c9');
+  });
+
   it('should_reject_shell_metacharacters_and_junk', () => {
     for (const raw of ['', ' ', '1.0 && reboot', 'v$(id)', 'a'.repeat(70), '-1.0', '.hidden']) {
       expect(() => Version.parse(raw)).toThrow(InvalidVersionError);

@@ -34,8 +34,9 @@ interface Deps {
 }
 
 // Re-derives every managed file from the aggregate. rtorrent only reads its
-// config at startup, so a restart happens ONLY when content actually changed
-// AND the instance is running — never the legacy restart-storm.
+// config at startup, so a restart happens ONLY when its config or its unit
+// (the build it starts) actually changed AND the instance is running, never
+// the legacy restart-storm.
 export class RenderRtorrentConfig {
   constructor(private readonly deps: Deps) {}
 
@@ -49,10 +50,14 @@ export class RenderRtorrentConfig {
 
     await watchDirs.ensureLayout(instance.username, instance.watchDirs);
     const changedFiles = await config.apply(renderHomeFiles(instance, templates, settings));
-    await services.installUserService(instance.username, renderUnit(instance, templates));
+    const unitChanged = await services.installUserService(
+      instance.username,
+      renderUnit(instance, templates, settings),
+    );
 
     let restarted = false;
-    if (changedFiles.length > 0 && (await services.isUserServiceRunning(instance.username))) {
+    const changed = changedFiles.length > 0 || unitChanged;
+    if (changed && (await services.isUserServiceRunning(instance.username))) {
       await services.restartUserService(instance.username);
       restarted = true;
     }

@@ -1,9 +1,10 @@
 import { DomainError } from '../shared/DomainError.js';
 
 // Debian package versions are loose (epochs, tildes, +git suffixes) — the VO
-// pins a shell-safe charset and sane length, not semver. Ordering is Phase 5
-// (upgrades); v1 only records what was installed.
-const VERSION_PATTERN = /^[0-9][0-9A-Za-z.+~:-]{0,63}$/;
+// pins a shell-safe charset and sane length, not semver. A vendored build
+// reports the start of its sha256 instead, which may begin with a letter.
+// Ordering is Phase 5 (upgrades); v1 only records what was installed.
+const VERSION_PATTERN = /^[0-9A-Za-z][0-9A-Za-z.+~:-]{0,63}$/;
 
 export class InvalidVersionError extends DomainError {
   constructor(raw: string) {

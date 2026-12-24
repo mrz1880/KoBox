@@ -33,6 +33,7 @@ import { RestartRtorrentInstance } from '../application/torrent/RestartRtorrentI
 import { IndexUserMedia } from '../application/media/IndexUserMedia.js';
 import type { MediaRepository, MediaScanPort } from '../domain/media/ports.js';
 import { ProvisionRtorrentInstance } from '../application/torrent/ProvisionRtorrentInstance.js';
+import { RenderEveryRtorrentConfig } from '../application/torrent/RenderEveryRtorrentConfig.js';
 import { RenderRtorrentConfig } from '../application/torrent/RenderRtorrentConfig.js';
 import { RenderRutorrentUsers } from '../application/torrent/RenderRutorrentUsers.js';
 import { SetRecycling } from '../application/torrent/SetRecycling.js';
@@ -447,6 +448,7 @@ export interface TorrentUseCases {
   readonly provision: ProvisionRtorrentInstance;
   readonly deprovision: DeprovisionRtorrentInstance;
   readonly render: RenderRtorrentConfig;
+  readonly renderEvery: RenderEveryRtorrentConfig;
   readonly addWatchDir: AddWatchDir;
   readonly removeWatchDir: RemoveWatchDir;
   readonly renameWatchDir: RenameWatchDir;
@@ -571,6 +573,7 @@ export function buildTorrentUseCases(deps: TorrentUseCaseDeps): TorrentUseCases 
     provision: new ProvisionRtorrentInstance(deps),
     deprovision: new DeprovisionRtorrentInstance(deps),
     render,
+    renderEvery: new RenderEveryRtorrentConfig({ users: deps.users, instances: deps.instances, render }),
     addWatchDir: new AddWatchDir({ instances: deps.instances }),
     removeWatchDir: new RemoveWatchDir(deps),
     renameWatchDir: new RenameWatchDir(deps),

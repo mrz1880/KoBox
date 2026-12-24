@@ -180,8 +180,8 @@ file. Revert by restoring `resolv.conf.orig`.
 
 ## Pinned releases (`pins.json`)
 
-ruTorrent, NanoMon, speedtest, Nextcloud and its `user_saml` app install only
-from a pinned release whose sha256 is checked: there is no baked default for a
+ruTorrent, NanoMon, speedtest, Nextcloud, its `user_saml` app and rTorrent
+install only from a pinned release whose sha256 is checked: there is no baked default for a
 moving upstream. The pins live in one file, `kobox/pins.json`, shipped with
 each KoBox release:
 
@@ -190,8 +190,9 @@ each KoBox release:
                  "sha256": "b857f6a1…" } }
 ```
 
-Keys: `rutorrent`, `nanomon`, `speedtest`, `nextcloud`, `nextcloudSso`. A
-component the file leaves out skips and says so. The file is checked when read
+Keys: `rutorrent`, `nanomon`, `speedtest`, `nextcloud`, `nextcloudSso`,
+`rtorrent`. A component the file leaves out skips and says so (rTorrent falls
+back to Debian's, which the config KoBox writes no longer suits). The file is checked when read
 (https only, 64 hex characters, no unknown key), and a unit test checks the
 shipped one.
 
@@ -221,6 +222,33 @@ Until 2026-12-23 the pins were `KOBOX_<COMPONENT>_URL` and `_SHA256` variables
 in `/etc/kobox/worker.env`. They are no longer read: `kobox install` says so for
 each one still set and drops it from `worker.env`. `KOBOX_PINS_FILE` points at
 another file; the E2E uses it to pin local fixtures.
+
+### rTorrent: KoBox's own build
+
+Debian 13 ships rTorrent 0.9.8 (2019), which private trackers refuse for its
+known flaws, and upstream publishes source only. So KoBox builds it once in CI
+and pins the result:
+
+1. Add the sha256 of upstream's `libtorrent-<v>.tar.gz` and
+   `rtorrent-<v>.tar.gz` to `kobox/tools/rtorrent/build.sh`.
+2. Push the tag `rtorrent-v<v>`: `.github/workflows/rtorrent-build.yml` builds
+   it in `debian:trixie` (libtorrent linked statically) and publishes
+   `rtorrent-<v>-trixie-amd64.tar.gz` as a release of this repository.
+3. Pin that asset as `rtorrent` in `pins.json` (its sha256 is on the release
+   page), and check the member config against the new release: rTorrent
+   refuses to start on a command it no longer knows.
+
+The weekly watch opens an issue when upstream publishes a newer rTorrent,
+rather than a pull request.
+
+Each build lives in `/usr/local/lib/kobox-rtorrent/<sha256>/`, so placing a new
+one restarts nobody. `kobox install` then renders every member's rTorrent
+again (job `render-rtorrent-configs`): the unit that starts the new build and
+the config written for it change together, and each running member restarts
+once, onto the pair. Debian's `rtorrent` package stays installed, for the
+libraries the build links against and for a release rolled back to the old
+config. Sessions written by 0.9.8 load as they were (checked on 2026-12-24:
+completed, started, folder and finish date kept, no hash check).
 
 ### How a new release goes in
 
