@@ -20,6 +20,10 @@ export const CONVERGENCE_JOBS = [
   'render-nfs-exports',
   'render-rutorrent-users',
   'reserve-member-ports',
+  // each member's blocklist drop-in is part of what their rTorrent reads at
+  // start: written for a former build, it stops the new one (2026-12-24, every
+  // member looped on 0.9.8's schedule2 for a minute)
+  'render-blocklist-filters',
   // last: a new rTorrent build, placed by its component, starts with the
   // config written for it, one restart per member
   'render-rtorrent-configs',
