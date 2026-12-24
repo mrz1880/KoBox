@@ -7,7 +7,9 @@ import type {
   InstallRunPort,
   MachinePort,
   ReleaseChannelPort,
+  ReleaseHealthPort,
   ReleaseUpgradePort,
+  RejectedReleasePort,
   RunningJobsPort,
 } from './WeeklyMaintenancePorts.js';
 
@@ -18,6 +20,8 @@ interface Deps {
   readonly disk: BuildDiskPort;
   readonly upgrade: ReleaseUpgradePort;
   readonly install: InstallRunPort;
+  readonly health: ReleaseHealthPort;
+  readonly rejected: RejectedReleasePort;
   readonly reboot: RebootRequiredPort;
   readonly announcements: RestartAnnouncementsPort;
   readonly machine: MachinePort;
@@ -66,7 +70,12 @@ export class RunWeeklyMaintenance {
       await notifications.notify({ type: 'KoboxUpgradeHeldBack', reason: 'release-unknown', detail: reasonOf(error) });
       return true;
     }
-    const decision = decideUpgrade({ current, latest, freeBytes: await disk.freeBytes() });
+    const decision = decideUpgrade({
+      current,
+      latest,
+      freeBytes: await disk.freeBytes(),
+      rejected: await this.deps.rejected.sha(),
+    });
     switch (decision.kind) {
       case 'up-to-date':
         return true;
@@ -75,6 +84,9 @@ export class RunWeeklyMaintenance {
         return true;
       case 'not-enough-space':
         await notifications.notify({ type: 'KoboxUpgradeHeldBack', reason: 'not-enough-space', sha: decision.sha });
+        return true;
+      case 'rolled-back':
+        await notifications.notify({ type: 'KoboxUpgradeHeldBack', reason: 'rolled-back', sha: decision.sha });
         return true;
       case 'upgrade':
         break;
@@ -85,13 +97,35 @@ export class RunWeeklyMaintenance {
       await notifications.notify({ type: 'WeeklyMaintenanceStopped', step: 'upgrade', detail: reasonOf(error) });
       return false;
     }
-    try {
-      await install.run();
-    } catch (error) {
-      await notifications.notify({ type: 'WeeklyMaintenanceStopped', step: 'install', detail: reasonOf(error) });
+    const problems = await this.installAndWatch();
+    if (problems.length > 0) {
+      try {
+        await upgrade.rollback({ now: clock() });
+        await install.run();
+      } catch (error) {
+        await notifications.notify({
+          type: 'WeeklyMaintenanceStopped',
+          step: 'rollback',
+          detail: `${problems.join('; ')}; going back failed: ${reasonOf(error)}`,
+        });
+        return false;
+      }
+      await this.deps.rejected.record(decision.to);
+      await notifications.notify({ type: 'KoboxUpgradeRolledBack', from: current, to: decision.to, problems });
       return false;
     }
     await notifications.notify({ type: 'KoboxUpgraded', from: current, to: decision.to });
     return true;
+  }
+
+  // what the new release left wrong: an install that failed half way, or a
+  // box that did not stay whole while it was watched
+  private async installAndWatch(): Promise<readonly string[]> {
+    try {
+      await this.deps.install.run();
+    } catch (error) {
+      return [`the install failed: ${reasonOf(error)}`];
+    }
+    return this.deps.health.watch();
   }
 }

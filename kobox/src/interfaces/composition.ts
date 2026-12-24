@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { CheckAfterBoot } from '../application/maintenance/CheckAfterBoot.js';
 import { RunWeeklyMaintenance } from '../application/maintenance/RunWeeklyMaintenance.js';
 import { GitHubReleaseChannel, githubRepositoryOf } from '../infrastructure/system/GitHubReleaseChannel.js';
+import { RejectedReleaseFile } from '../infrastructure/system/RejectedReleaseFile.js';
 import { RestartAnnouncementsFile } from '../infrastructure/system/RestartAnnouncementsFile.js';
 import {
   KoboxInstallRun,
@@ -9,6 +10,7 @@ import {
   StatfsBuildDisk,
   SystemdBootProbe,
   SystemdMachine,
+  WatchedReleaseHealth,
 } from '../infrastructure/system/WeeklyMaintenanceHost.js';
 import { hostname } from 'node:os';
 import { randomBytes } from 'node:crypto';
@@ -587,6 +589,11 @@ export function buildWeeklyMaintenance(c: Container): RunWeeklyMaintenance {
     disk: new StatfsBuildDisk(process.env.KOBOX_RELEASES_DIR ?? DEFAULT_RELEASES_DIR),
     upgrade,
     install: new KoboxInstallRun(runner, koboxBin),
+    health: new WatchedReleaseHealth(
+      new SystemdBootProbe(runner, securitySettings().portalPort),
+      (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    ),
+    rejected: new RejectedReleaseFile(),
     reboot: new UnattendedUpgradesFiles(),
     announcements: new RestartAnnouncementsFile(),
     machine: new SystemdMachine(runner),

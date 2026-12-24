@@ -52,6 +52,7 @@ describe('what calls for an admin', () => {
 describe('the Tuesday window and the restart, by who has to hear of them', () => {
   it.each([
     { type: 'WeeklyMaintenanceStopped', step: 'install', detail: 'nginx -t failed' },
+    { type: 'KoboxUpgradeRolledBack', from: 'aaa', to: 'bbb', problems: ['the portal does not answer'] },
     { type: 'KoboxUpgradeHeldBack', reason: 'not-enough-space', sha: 'bbb' },
     { type: 'BoxRestarted', problems: ['the portal does not answer'] },
   ])('should_interrupt_the_admin_for_$type', (event) => {

@@ -16,16 +16,22 @@ export type UpgradeDecision =
   | { readonly kind: 'upgrade'; readonly to: string }
   | { readonly kind: 'up-to-date' }
   | { readonly kind: 'wait-for-ci'; readonly sha: string }
+  | { readonly kind: 'rolled-back'; readonly sha: string }
   | { readonly kind: 'not-enough-space'; readonly sha: string; readonly freeBytes: number };
 
 export function decideUpgrade(facts: {
   readonly current: string | undefined;
   readonly latest: LatestRelease;
   readonly freeBytes: number;
+  // the release an earlier window went back from: it broke the box once
+  readonly rejected?: string | undefined;
 }): UpgradeDecision {
   const { current, latest, freeBytes } = facts;
   if (latest.sha === current) {
     return { kind: 'up-to-date' };
+  }
+  if (latest.sha === facts.rejected) {
+    return { kind: 'rolled-back', sha: latest.sha };
   }
   if (!latest.green) {
     return { kind: 'wait-for-ci', sha: latest.sha };

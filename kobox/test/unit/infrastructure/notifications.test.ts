@@ -75,6 +75,12 @@ const EVERY_EVENT: readonly AnyDomainEvent[] = [
   { type: 'WeeklyMaintenanceStopped', step: 'install', detail: 'nginx -t failed' },
   { type: 'WeeklyMaintenanceSkipped', reason: 'a-job-was-running' },
   { type: 'BoxRestarted', problems: [] },
+  {
+    type: 'KoboxUpgradeRolledBack',
+    from: 'aaaaaaaaaaaa',
+    to: 'bbbbbbbbbbbb',
+    problems: ['rTorrent restarted 8 times for alice while KoBox watched'],
+  },
 ];
 
 describe('formatEvent', () => {
@@ -422,6 +428,23 @@ describe('the Tuesday window in a notice', () => {
 
     expect(formatted.title).toContain('KoBox upgraded to bbbbbbbb');
     expect(formatted.body).toContain('aaaaaaaa');
+  });
+
+  it('should_say_kobox_went_back_and_what_the_new_release_broke', () => {
+    const formatted = formatEvent(
+      {
+        type: 'KoboxUpgradeRolledBack',
+        from: 'aaaaaaaaaaaaaaaa',
+        to: 'bbbbbbbbbbbbbbbb',
+        problems: ['rTorrent restarted 8 times for alice while KoBox watched'],
+      },
+      context,
+    );
+
+    expect(formatted.title).toContain('KoBox went back to aaaaaaaa');
+    expect(formatted.body).toContain('bbbbbbbb');
+    expect(formatted.body).toContain('rTorrent restarted 8 times for alice while KoBox watched');
+    expect(formatted.priority).toBe('high');
   });
 
   it('should_say_why_the_newest_release_could_not_be_looked_up', () => {
