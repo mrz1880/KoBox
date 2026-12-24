@@ -140,7 +140,7 @@ async function expectRtorrentStraightBackAfterItsPortWasOffered(username: string
   // member's may be even.)
   const unit = `rtorrent-${username}`;
   const rc = readFileSync(`/home/${username}/.rtorrent.rc`, 'utf8');
-  const torrentPort = Number(/network\.port_range\.set = (\d+)-/.exec(rc)?.[1]);
+  const torrentPort = Number(/network\.listen\.port\.range\.set = (\d+)-/.exec(rc)?.[1]);
   const scgiPort = Number(/network\.scgi\.open_port = 127\.0\.0\.1:(\d+)/.exec(rc)?.[1]);
   const socketsOn = (port: number, state: string): string =>
     sh('ss', ['-Htan', 'state', state, `( sport = :${String(port)} )`]).trim();
