@@ -1635,6 +1635,36 @@ describe('space jobs', () => {
     });
   });
 
+  it('should_keep_the_most_days_a_member_keeps_a_torrent', async () => {
+    await world.queue.enqueue(
+      buildJob.setOwnSeedRule({ username: 'alice', rule: { ratio: 2, days: 1, atMostDays: 60 } }),
+    );
+
+    await world.worker.processNext();
+
+    expect(await world.spacePreferences.findSeedRule(alice)).toEqual({
+      kind: 'own',
+      rule: SeedRule.of({ ratio: 2, days: 1, atMostDays: 60 }),
+    });
+  });
+
+  it('should_set_a_folder_apart_then_put_it_back', async () => {
+    const set = await world.queue.enqueue(
+      buildJob.setFolderSeedRule({ username: 'alice', label: 'films', rule: { ratio: null, days: 30 } }),
+    );
+    await world.worker.processNext();
+
+    expect(await world.queue.stateOf(set)).toBe('done');
+    expect(await world.spacePreferences.findFolderSeedRules(alice)).toEqual([
+      { label: Label.parse('films'), rule: SeedRule.of({ days: 30 }) },
+    ]);
+
+    await world.queue.enqueue(buildJob.removeFolderSeedRule({ username: 'alice', label: 'films' }));
+    await world.worker.processNext();
+
+    expect(await world.spacePreferences.findFolderSeedRules(alice)).toEqual([]);
+  });
+
   it('should_take_a_member_back_to_the_box_rule', async () => {
     await world.spacePreferences.chooseSeedRule(alice, {
       kind: 'own',

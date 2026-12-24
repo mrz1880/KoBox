@@ -29,18 +29,29 @@ export function wholeDaysSeeded(finishedAt: string, now: string): number {
 // When a finished torrent has seeded enough to be deleted: the days since it
 // finished, and the ratio it gave back when a minimum one is asked. Without
 // one, only the days count: a member may ask that for their own torrents.
+// A rule may also keep a torrent at most so many days, ratio reached or not,
+// so one that nobody downloads does not stay forever.
 export class SeedRule {
   static readonly DEFAULT: BoxSeedRule = SeedRule.of({ ratio: DEFAULT_RATIO, days: DEFAULT_DAYS });
 
   private constructor(
     readonly ratio: number | undefined,
     readonly days: number,
+    readonly atMostDays: number | undefined,
   ) {}
 
   // A rule given a ratio keeps it in its type: the box rule is one.
   static of(raw: { readonly ratio: number; readonly days: number }): BoxSeedRule;
-  static of(raw: { readonly ratio?: number | undefined; readonly days: number }): SeedRule;
-  static of(raw: { readonly ratio?: number | undefined; readonly days: number }): SeedRule {
+  static of(raw: {
+    readonly ratio?: number | undefined;
+    readonly days: number;
+    readonly atMostDays?: number | undefined;
+  }): SeedRule;
+  static of(raw: {
+    readonly ratio?: number | undefined;
+    readonly days: number;
+    readonly atMostDays?: number | undefined;
+  }): SeedRule {
     const { ratio, days } = SEED_RULE_LIMITS;
     // NaN fails both comparisons, so it is refused explicitly
     if (
@@ -57,7 +68,17 @@ export class SeedRule {
         `${String(raw.days)} days must be whole, from ${String(days.min)} to ${String(days.max)}`,
       );
     }
-    return new SeedRule(raw.ratio, raw.days);
+    // never fewer than the days a torrent must seed first: that rule would
+    // contradict itself
+    if (
+      raw.atMostDays !== undefined &&
+      (!Number.isInteger(raw.atMostDays) || raw.atMostDays < raw.days || raw.atMostDays > days.max)
+    ) {
+      throw new InvalidSeedRuleError(
+        `${String(raw.atMostDays)} most days kept must be whole, from ${String(raw.days)} to ${String(days.max)}`,
+      );
+    }
+    return new SeedRule(raw.ratio, raw.days, raw.atMostDays);
   }
 
   isMetBy(
@@ -66,7 +87,9 @@ export class SeedRule {
   ): boolean {
     const gaveBackEnough = this.ratio === undefined || torrent.ratio >= this.ratio;
     // whole days compare as the elapsed time would: the rule's days are whole
-    return gaveBackEnough && wholeDaysSeeded(torrent.finishedAt, now) >= this.days;
+    const seeded = wholeDaysSeeded(torrent.finishedAt, now);
+    const keptLongEnough = this.atMostDays !== undefined && seeded >= this.atMostDays;
+    return (gaveBackEnough && seeded >= this.days) || keptLongEnough;
   }
 }
 

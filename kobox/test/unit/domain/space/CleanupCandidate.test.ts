@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { CleanupCandidate } from '../../../../src/domain/space/CleanupCandidate.js';
 import type { FinishedTorrent } from '../../../../src/domain/space/FinishedTorrent.js';
 import { SeedRule } from '../../../../src/domain/space/SeedRule.js';
+import { SeedRules } from '../../../../src/domain/space/SeedRules.js';
 import { InfoHash } from '../../../../src/domain/torrent/InfoHash.js';
+import { Label } from '../../../../src/domain/torrent/Label.js';
 import { Quota } from '../../../../src/domain/user/Quota.js';
 
 const now = '2026-11-20T12:00:00.000Z';
@@ -31,6 +33,16 @@ describe('CleanupCandidate', () => {
 
     expect(candidate?.reason).toBe('seeded');
     expect(candidate?.size.toGib()).toBe(12);
+  });
+
+  it('should_judge_a_torrent_by_the_rule_of_its_folder_and_keep_its_folder', () => {
+    const films = Label.parse('Films');
+    const rules = SeedRules.of(rule, [{ label: films, rule: SeedRule.of({ days: 1 }) }]);
+
+    const candidate = CleanupCandidate.judge(torrent({ label: films }), { rule: rules, ...noTransfer, now });
+
+    expect(candidate?.reason).toBe('seeded');
+    expect(candidate?.label).toBe(films);
   });
 
   it('should_keep_a_torrent_neither_seeded_enough_nor_sent', () => {

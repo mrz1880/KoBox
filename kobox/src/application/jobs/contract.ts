@@ -84,6 +84,8 @@ export const JOB_TYPES = [
   'set-seed-rule',
   'set-own-seed-rule',
   'reserve-member-ports',
+  'set-folder-seed-rule',
+  'remove-folder-seed-rule',
 ] as const;
 
 export type JobType = (typeof JOB_TYPES)[number];
@@ -116,6 +118,13 @@ const seedRuleDays = z
   .int()
   .min(SEED_RULE_LIMITS.days.min)
   .max(SEED_RULE_LIMITS.days.max);
+// a rule a member sets: the ratio null when only the days count, the most
+// days kept absent when a torrent may stay as long as the rule is not met
+const memberSeedRule = z.strictObject({
+  ratio: seedRuleRatio.nullable(),
+  days: seedRuleDays,
+  atMostDays: seedRuleDays.optional(),
+});
 // Paths from rtorrent hooks: absolute, no traversal. The worker enforces the
 // stronger invariant (must live under the owning user's home) in
 // HandleTorrentEvent before any path is read or stored.
@@ -337,8 +346,16 @@ export const jobPayloadSchemas = {
   // the days count; no rule at all takes them back to the box's
   'set-own-seed-rule': z.strictObject({
     username: usernameField,
-    rule: z.strictObject({ ratio: seedRuleRatio.nullable(), days: seedRuleDays }).nullable(),
+    rule: memberSeedRule.nullable(),
   }),
+  // a folder a member set apart from their usual rule, with its own
+  'set-folder-seed-rule': z.strictObject({
+    username: usernameField,
+    label: labelField,
+    rule: memberSeedRule,
+  }),
+  // a folder put back under the member's usual rule
+  'remove-folder-seed-rule': z.strictObject({ username: usernameField, label: labelField }),
 } satisfies Record<JobType, z.ZodType>;
 
 export type JobPayload<T extends JobType> = z.infer<(typeof jobPayloadSchemas)[T]>;

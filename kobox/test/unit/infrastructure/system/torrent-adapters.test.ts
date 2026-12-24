@@ -587,6 +587,21 @@ describe('ScgiRtorrentControlAdapter', () => {
       expect(torrents.map((torrent) => torrent.name)).toEqual(['Album']);
     });
 
+    // the folder (rtorrent custom1) picks the seed rule a member set for it; a
+    // folder name KoBox would not accept is no reason to hide the torrent
+    it('should_read_the_folder_of_each_torrent_and_keep_one_with_an_odd_folder', async () => {
+      const row = (hash: string, folder: string): string[] => [
+        str(hash), str('Film'), i8(10), i8(0), i8(1_761_868_800), str('/a'), i8(1_761_868_800), str(folder),
+      ];
+      reply = rowsReply([row(firstHash, 'films'), row(secondHash, 'Mes films'), row(firstHash.replace('A1', 'C1'), '')]);
+      const adapter = new ScgiRtorrentControlAdapter();
+
+      const torrents = await adapter.listFinished(ScgiPort.parse(port));
+
+      expect(received[0]).toContain('<string>d.custom1=</string>');
+      expect(torrents.map((torrent) => torrent.label?.value)).toEqual(['films', undefined, undefined]);
+    });
+
     it('should_date_a_torrent_added_already_complete_from_when_it_was_loaded', async () => {
       // a download added with its data already there (recycled, hash-checked)
       // never finishes in rtorrent's eyes and reports 0: it has been seeding

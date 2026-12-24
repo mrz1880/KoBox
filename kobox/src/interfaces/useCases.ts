@@ -96,6 +96,7 @@ import { RestartStalledHashChecks } from '../application/torrent/RestartStalledH
 import { WatchMemberSpace } from '../application/space/WatchMemberSpace.js';
 import { SetAutomaticCleanup } from '../application/space/SetAutomaticCleanup.js';
 import { PauseDownloadsWhenFull } from '../application/space/PauseDownloadsWhenFull.js';
+import { SetFolderSeedRule } from '../application/space/SetFolderSeedRule.js';
 import { SetOwnSeedRule } from '../application/space/SetOwnSeedRule.js';
 import { SetSeedRule } from '../application/space/SetSeedRule.js';
 import type { JobQueuePort } from '../application/jobs/JobQueuePort.js';
@@ -297,6 +298,7 @@ export interface SpaceUseCases {
   readonly setAutomaticCleanup: SetAutomaticCleanup;
   readonly setSeedRule: SetSeedRule;
   readonly setOwnSeedRule: SetOwnSeedRule;
+  readonly setFolderSeedRule: SetFolderSeedRule;
   readonly pauseDownloadsWhenFull: PauseDownloadsWhenFull;
 }
 
@@ -309,6 +311,7 @@ export function buildSpaceUseCases(deps: SpaceUseCaseDeps): SpaceUseCases {
     setAutomaticCleanup: new SetAutomaticCleanup(deps),
     setSeedRule: new SetSeedRule(deps),
     setOwnSeedRule: new SetOwnSeedRule(deps),
+    setFolderSeedRule: new SetFolderSeedRule(deps),
     pauseDownloadsWhenFull: new PauseDownloadsWhenFull({
       ...deps,
       paused: deps.pausedDownloads,

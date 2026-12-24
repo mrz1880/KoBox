@@ -26,7 +26,7 @@ export function accessFacts(overrides: Partial<AccessFacts> = {}): AccessFacts {
     hasTwoStep: false,
     automaticCleanup: 'off',
     cleanupTiming: 'whenSpaceRunsShort',
-    seedRule: { box: SeedRule.DEFAULT, choice: { kind: 'box' } },
+    seedRule: { box: SeedRule.DEFAULT, choice: { kind: 'box' }, folders: [], memberFolders: [] },
     ...overrides,
   };
 }

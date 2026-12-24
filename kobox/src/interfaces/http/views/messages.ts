@@ -265,6 +265,20 @@ const FR: Readonly<Record<string, string>> = {
   'Saved. The next hourly pass applies it.': 'Enregistré. Le prochain passage horaire l’applique.',
   'Nothing was saved: the days go from {daysMin} to {daysMax}, the ratio, when you set one, from {ratioMin} to {ratioMax}.':
     'Rien n’a été enregistré : les jours vont de {daysMin} à {daysMax}, le ratio, si vous en indiquez un, de {ratioMin} à {ratioMax}.',
+  'Nothing was saved: a torrent is kept at most from the days asked to {daysMax} days.':
+    'Rien n’a été enregistré : un torrent est gardé au plus entre les jours demandés et {daysMax} jours.',
+  'Kept at most this many days, ratio reached or not (empty: no limit)':
+    'Gardé au plus ce nombre de jours, ratio atteint ou non (vide : sans limite)',
+  'Folders with their own rule': 'Dossiers avec leur propre règle',
+  'A torrent in one of these folders follows the rule of its folder rather than the one above.':
+    'Un torrent rangé dans l’un de ces dossiers suit la règle de son dossier plutôt que celle ci-dessus.',
+  '{folder}: {rule}': '{folder} : {rule}',
+  'Back to my rule': 'Revenir à ma règle',
+  'Give this folder its own rule': 'Donner à ce dossier sa propre règle',
+  'Finished {days} day ago, the most your rule keeps a torrent ({rule})':
+    'Terminé il y a {days} jour, le plus longtemps que votre règle garde un torrent ({rule})',
+  'Finished {days} days ago, the most your rule keeps a torrent ({rule})':
+    'Terminé il y a {days} jours, le plus longtemps que votre règle garde un torrent ({rule})',
 
   // member pages
   Torrents: 'Torrents',

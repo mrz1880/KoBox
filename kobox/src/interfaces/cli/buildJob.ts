@@ -85,9 +85,21 @@ export const buildJob = {
   // the rule a member set for their own torrents, or null for the box's
   setOwnSeedRule(input: {
     username: string;
-    rule: { ratio: number | null; days: number } | null;
+    rule: { ratio: number | null; days: number; atMostDays?: number } | null;
   }): Job {
     return parseJob('set-own-seed-rule', input);
+  },
+  // a folder a member set apart from their usual rule, with its own
+  setFolderSeedRule(input: {
+    username: string;
+    label: string;
+    rule: { ratio: number | null; days: number; atMostDays?: number };
+  }): Job {
+    return parseJob('set-folder-seed-rule', input);
+  },
+  // a folder put back under the member's usual rule
+  removeFolderSeedRule(input: { username: string; label: string }): Job {
+    return parseJob('remove-folder-seed-rule', input);
   },
   checkSyncDestination(input: { username: string; trust?: string }): Job {
     return parseJob('check-sync-destination', input);

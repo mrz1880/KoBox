@@ -2,13 +2,13 @@ import { CleanupCandidate } from '../../domain/space/CleanupCandidate.js';
 import type { FinishedTorrent } from '../../domain/space/FinishedTorrent.js';
 import { DomainError } from '../../domain/shared/DomainError.js';
 import { instantOf } from '../../domain/shared/stamp.js';
-import type { SeedRule } from '../../domain/space/SeedRule.js';
+import type { SeedRules } from '../../domain/space/SeedRules.js';
 import { LocalPath } from '../../domain/sync/LocalPath.js';
 import type { SyncTransferRepository } from '../../domain/sync/ports.js';
 import type { Username } from '../../domain/user/Username.js';
-import { seedRuleFor, type SeedRuleForDeps } from './seedRuleFor.js';
+import { seedRulesFor, type SeedRulesForDeps } from './seedRulesFor.js';
 
-export interface CleanupJudgeDeps extends SeedRuleForDeps {
+export interface CleanupJudgeDeps extends SeedRulesForDeps {
   readonly transfers: Pick<SyncTransferRepository, 'listSentSources' | 'listUnsettledSources'>;
 }
 
@@ -37,7 +37,9 @@ function pathsOf(sources: readonly LocalPath[]): ReadonlySet<string> {
 // cleanup judge the same way.
 export class CleanupJudge {
   private constructor(
-    private readonly context: Parameters<typeof CleanupCandidate.judge>[1],
+    private readonly context: Parameters<typeof CleanupCandidate.judge>[1] & {
+      readonly rule: SeedRules;
+    },
   ) {}
 
   // `at` is the worker's stamp; the rule compares instants.
@@ -47,15 +49,15 @@ export class CleanupJudge {
       deps.transfers.listUnsettledSources(username),
     ]);
     return new CleanupJudge({
-      rule: await seedRuleFor(deps, username),
+      rule: await seedRulesFor(deps, username),
       sentPaths: pathsOf(sent),
       unsettledPaths: pathsOf(unsettled),
       now: instantOf(at),
     });
   }
 
-  // the rule this judge holds torrents to, which the snapshot keeps
-  get rule(): SeedRule {
+  // the rules this judge holds torrents to, which the snapshot keeps
+  get rule(): SeedRules {
     return this.context.rule;
   }
 

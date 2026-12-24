@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { index, integer, sqliteTable, text, unique } from 'drizzle-orm/sqlite-core';
+import { index, integer, primaryKey, sqliteTable, text, unique } from 'drizzle-orm/sqlite-core';
 import { DEFAULT_TRANSFER_MAILS } from '../../domain/sync/TransferMails.js';
 import { AUTOMATIC_CLEANUPS } from '../../domain/space/AutomaticCleanup.js';
 import { CLEANUP_TRIGGERS } from '../../domain/space/CleanupReport.js';
@@ -493,6 +493,10 @@ export const cleanupSnapshots = sqliteTable('cleanup_snapshots', {
   takenAt: text('taken_at').notNull(),
   ruleRatioMilli: integer('rule_ratio_milli'),
   ruleDays: integer('rule_days').notNull(),
+  ruleAtMostDays: integer('rule_at_most_days'),
+  // the folders set apart when it was taken, as JSON: the snapshot is a cache
+  // replaced as a whole every hour, never queried by folder
+  ruleFolders: text('rule_folders').notNull().default('[]'),
 });
 
 // The torrents a member could delete in their latest snapshot, replaced as a
@@ -509,6 +513,8 @@ export const cleanupCandidates = sqliteTable(
     ratioMilli: integer('ratio_milli').notNull(),
     finishedAt: text('finished_at').notNull(),
     path: text('path').notNull(),
+    // the folder it sat in, which picked the rule that judged it
+    label: text('label'),
     reason: text('reason', { enum: ['seeded', 'alreadySent'] }).notNull(),
   },
   (table) => [unique().on(table.username, table.infoHash)],
@@ -543,7 +549,22 @@ export const spacePreferences = sqliteTable('space_preferences', {
   // days means only the days count
   ownRuleRatioMilli: integer('own_rule_ratio_milli'),
   ownRuleDays: integer('own_rule_days'),
+  // the most days their own rule keeps a torrent, ratio reached or not
+  ownRuleAtMostDays: integer('own_rule_at_most_days'),
 });
+
+// The folders a member set apart from their usual seed rule, each with its own.
+export const folderSeedRules = sqliteTable(
+  'folder_seed_rules',
+  {
+    username: text('username').notNull(),
+    label: text('label').notNull(),
+    ratioMilli: integer('ratio_milli'),
+    days: integer('days').notNull(),
+    atMostDays: integer('at_most_days'),
+  },
+  (table) => [primaryKey({ columns: [table.username, table.label] })],
+);
 
 // The downloads each member's hash queue held stalled at the last pass,
 // replaced as a whole by every pass: one seen stalled twice is restarted.

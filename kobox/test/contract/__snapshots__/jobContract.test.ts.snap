@@ -401,6 +401,25 @@ exports[`job contract > should_keep_the_wire_contract_stable 1`] = `
     ],
     "type": "object",
   },
+  "remove-folder-seed-rule": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "label": {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+        "type": "string",
+      },
+      "username": {
+        "pattern": "^[a-z][a-z0-9]{0,31}$",
+        "type": "string",
+      },
+    },
+    "required": [
+      "username",
+      "label",
+    ],
+    "type": "object",
+  },
   "remove-ssh-key": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "additionalProperties": false,
@@ -849,6 +868,58 @@ exports[`job contract > should_keep_the_wire_contract_stable 1`] = `
     ],
     "type": "object",
   },
+  "set-folder-seed-rule": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "label": {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+        "type": "string",
+      },
+      "rule": {
+        "additionalProperties": false,
+        "properties": {
+          "atMostDays": {
+            "maximum": 365,
+            "minimum": 1,
+            "type": "integer",
+          },
+          "days": {
+            "maximum": 365,
+            "minimum": 1,
+            "type": "integer",
+          },
+          "ratio": {
+            "anyOf": [
+              {
+                "maximum": 100,
+                "minimum": 0.1,
+                "type": "number",
+              },
+              {
+                "type": "null",
+              },
+            ],
+          },
+        },
+        "required": [
+          "ratio",
+          "days",
+        ],
+        "type": "object",
+      },
+      "username": {
+        "pattern": "^[a-z][a-z0-9]{0,31}$",
+        "type": "string",
+      },
+    },
+    "required": [
+      "username",
+      "label",
+      "rule",
+    ],
+    "type": "object",
+  },
   "set-own-seed-rule": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "additionalProperties": false,
@@ -858,6 +929,11 @@ exports[`job contract > should_keep_the_wire_contract_stable 1`] = `
           {
             "additionalProperties": false,
             "properties": {
+              "atMostDays": {
+                "maximum": 365,
+                "minimum": 1,
+                "type": "integer",
+              },
               "days": {
                 "maximum": 365,
                 "minimum": 1,
