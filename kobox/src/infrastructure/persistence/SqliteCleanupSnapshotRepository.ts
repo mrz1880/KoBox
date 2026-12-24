@@ -1,7 +1,7 @@
 import { asc, eq, sql } from 'drizzle-orm';
 import { CleanupCandidate } from '../../domain/space/CleanupCandidate.js';
 import { SeedRule } from '../../domain/space/SeedRule.js';
-import { SeedRules, type FolderSeedRule } from '../../domain/space/SeedRules.js';
+import { SeedRules, type FolderFeed, type FolderSeedRule } from '../../domain/space/SeedRules.js';
 import { Label } from '../../domain/torrent/Label.js';
 import type { CleanupSnapshot, CleanupSnapshotRepository } from '../../domain/space/ports.js';
 import { InfoHash } from '../../domain/torrent/InfoHash.js';
@@ -17,6 +17,7 @@ interface StoredFolder {
   readonly ratioMilli: number | null;
   readonly days: number;
   readonly atMostDays: number | null;
+  readonly feed?: FolderFeed;
 }
 
 function ruleOf(ratioMilli: number | null, days: number, atMostDays: number | null): SeedRule {
@@ -27,12 +28,13 @@ function ruleOf(ratioMilli: number | null, days: number, atMostDays: number | nu
   });
 }
 
-function storedFolder({ label, rule }: FolderSeedRule): StoredFolder {
+function storedFolder({ label, rule, feed }: FolderSeedRule): StoredFolder {
   return {
     label: label.value,
     ratioMilli: rule.ratio === undefined ? null : toRatioMilli(rule.ratio),
     days: rule.days,
     atMostDays: rule.atMostDays ?? null,
+    ...(feed === 'importer' && { feed }),
   };
 }
 
@@ -41,6 +43,8 @@ function foldersOf(json: string): FolderSeedRule[] {
   return (JSON.parse(json) as StoredFolder[]).map((folder) => ({
     label: Label.parse(folder.label),
     rule: ruleOf(folder.ratioMilli, folder.days, folder.atMostDays),
+    // snapshots taken before folders had a feed carry none: byHand
+    ...(folder.feed === 'importer' && { feed: folder.feed }),
   }));
 }
 

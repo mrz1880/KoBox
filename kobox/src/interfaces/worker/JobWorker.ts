@@ -520,7 +520,11 @@ export class JobWorker {
       case 'set-folder-seed-rule':
         await this.deps.space.setFolderSeedRule.execute({
           username: Username.parse(job.payload.username),
-          folder: { label: Label.parse(job.payload.label), rule: memberRuleOf(job.payload.rule) },
+          folder: {
+            label: Label.parse(job.payload.label),
+            rule: memberRuleOf(job.payload.rule),
+            ...(job.payload.feed !== undefined && { feed: job.payload.feed }),
+          },
         });
         return job;
       case 'remove-folder-seed-rule':

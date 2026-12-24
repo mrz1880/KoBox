@@ -143,4 +143,16 @@ describe('SqliteCleanupSnapshotRepository', () => {
     expect(snapshot?.judgedBy).toEqual(rules);
     expect(snapshot?.candidates[0]?.label).toEqual(films);
   });
+
+  // the deletion checks again by the rules that judged: a folder Sonarr feeds
+  // must still keep what it has not imported
+  it('should_give_back_a_folder_sonarr_or_radarr_feeds', async () => {
+    const rules = SeedRules.of(SeedRule.of({ days: 7 }), [
+      { label: Label.parse('series'), rule: SeedRule.of({ days: 30 }), feed: 'importer' },
+    ]);
+    const repo = new SqliteCleanupSnapshotRepository(db);
+    await repo.replace(alice, [], '2026-11-02T09:00:00.000Z', rules);
+
+    expect((await repo.find(alice))?.judgedBy).toEqual(rules);
+  });
 });

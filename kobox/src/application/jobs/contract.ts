@@ -356,6 +356,8 @@ export const jobPayloadSchemas = {
     username: usernameField,
     label: labelField,
     rule: memberSeedRule,
+    // who empties it (FolderFeed); absent: the member, by hand
+    feed: z.enum(['byHand', 'importer']).optional(),
   }),
   // a folder put back under the member's usual rule
   'remove-folder-seed-rule': z.strictObject({ username: usernameField, label: labelField }),

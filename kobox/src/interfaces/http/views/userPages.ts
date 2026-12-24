@@ -15,7 +15,7 @@ import { AUTOMATIC_CLEANUPS, type AutomaticCleanup } from '../../../domain/space
 import { CLEANUP_TIMINGS, type CleanupTiming } from '../../../domain/space/CleanupTiming.js';
 import { SEED_RULE_LIMITS, type BoxSeedRule } from '../../../domain/space/SeedRule.js';
 import type { SeedRuleChoice } from '../../../domain/space/SeedRuleChoice.js';
-import type { FolderSeedRule } from '../../../domain/space/SeedRules.js';
+import { AWAITED_IMPORT_AT_MOST_DAYS, type FolderSeedRule } from '../../../domain/space/SeedRules.js';
 import { seedRuleSummary } from './seedRule.js';
 import { html, type RawHtml } from '../html.js';
 import { flash, page, sentence, type Reader, type Viewer } from './layout.js';
@@ -703,7 +703,13 @@ function folderSeedRulesSection(viewer: Viewer, facts: AccessFacts): RawHtml {
 ${folders.length === 0
     ? html``
     : html`<ul class="plain">${folders.map(
-      (folder) => html`<li>${viewer.t('{folder}: {rule}', { folder: folder.label.value, rule: seedRuleSummary(folder.rule, viewer) })}
+      (folder) => html`<li>${folder.feed === 'importer'
+        ? viewer.t('{folder}: {rule}, once Sonarr or Radarr has imported it (label {imported})', {
+          folder: folder.label.value,
+          rule: seedRuleSummary(folder.rule, viewer),
+          imported: folder.label.importedName,
+        })
+        : viewer.t('{folder}: {rule}', { folder: folder.label.value, rule: seedRuleSummary(folder.rule, viewer) })}
   <form class="inline" method="post" action="/access/seed-rule/folders/remove">
     <input type="hidden" name="_csrf" value="${viewer.csrfToken}">
     <input type="hidden" name="label" value="${folder.label.value}">
@@ -722,6 +728,8 @@ ${free.length === 0
   <input id="folder-ratio" name="ratio" type="number" step="any" min="${String(ratio.min)}" max="${String(ratio.max)}" value="">
   <label for="folder-at-most">${viewer.t('Kept at most this many days, ratio reached or not (empty: no limit)')}</label>
   <input id="folder-at-most" name="atMostDays" type="number" step="1" min="${String(days.min)}" max="${String(days.max)}" value="">
+  <label class="check"><input type="checkbox" name="feed" value="importer">
+  ${viewer.t('Sonarr or Radarr fill this folder: delete nothing they have not imported yet. Set their post-import category to the folder name followed by -imported. One never imported goes after {days} days.', { days: String(AWAITED_IMPORT_AT_MOST_DAYS) })}</label>
   <button type="submit">${viewer.t('Give this folder its own rule')}</button>
 </form>`}`;
 }

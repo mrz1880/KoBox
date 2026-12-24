@@ -114,6 +114,8 @@ export class SqliteSpacePreferenceRepository implements SpacePreferenceRepositor
       rows.map((row) => ({
         label: Label.parse(row.label),
         rule: ruleOf(row.ratioMilli, row.days, row.atMostDays),
+        // absent means byHand, as FolderSeedRule reads it
+        ...(row.feed === 'importer' && { feed: row.feed }),
       })),
     );
   }
@@ -124,6 +126,7 @@ export class SqliteSpacePreferenceRepository implements SpacePreferenceRepositor
       ratioMilli: ratio === undefined ? null : toRatioMilli(ratio),
       days,
       atMostDays: atMostDays ?? null,
+      feed: folder.feed ?? 'byHand',
     };
     this.db.orm
       .insert(folderSeedRules)

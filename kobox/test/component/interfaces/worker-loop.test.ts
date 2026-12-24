@@ -1679,6 +1679,22 @@ describe('space jobs', () => {
     expect(await world.spacePreferences.findFolderSeedRules(alice)).toEqual([]);
   });
 
+  it('should_set_apart_a_folder_sonarr_or_radarr_feeds', async () => {
+    await world.queue.enqueue(
+      buildJob.setFolderSeedRule({
+        username: 'alice',
+        label: 'series',
+        rule: { ratio: null, days: 30 },
+        feed: 'importer',
+      }),
+    );
+    await world.worker.processNext();
+
+    expect(await world.spacePreferences.findFolderSeedRules(alice)).toEqual([
+      { label: Label.parse('series'), rule: SeedRule.of({ days: 30 }), feed: 'importer' },
+    ]);
+  });
+
   it('should_take_a_member_back_to_the_box_rule', async () => {
     await world.spacePreferences.chooseSeedRule(alice, {
       kind: 'own',

@@ -562,6 +562,8 @@ export const folderSeedRules = sqliteTable(
     ratioMilli: integer('ratio_milli'),
     days: integer('days').notNull(),
     atMostDays: integer('at_most_days'),
+    // who empties it: the member by hand, or Sonarr and Radarr (FolderFeed)
+    feed: text('feed', { enum: ['byHand', 'importer'] }).notNull().default('byHand'),
   },
   (table) => [primaryKey({ columns: [table.username, table.label] })],
 );
