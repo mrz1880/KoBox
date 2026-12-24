@@ -205,11 +205,17 @@ Nobody has to look for new versions: every Sunday at 06:00 UTC the workflow
 `.github/workflows/kobox-pins.yml` asks each upstream for its releases
 (`kobox/src/tools`, unit-tested) and opens **one pull request per component**
 with a newer one, its sha256 computed from the download and checked against the
-sum upstream publishes (GitHub's asset digest, Nextcloud's `.sha256`). It then
-starts `kobox-ci` on that branch, since a pull request opened with the workflow
-token triggers no workflow by itself. Nextcloud stays within its major: a new
-major opens an issue instead, because its PHP requirement and `user_saml` need a
-person. Run it by hand from the Actions tab (`workflow_dispatch`), or locally:
+sum upstream publishes (GitHub's asset digest, Nextcloud's `.sha256`). A new
+rTorrent is built first (see "rTorrent: KoBox's own build"). It then starts
+`kobox-ci` on that branch, since a pull request opened with the workflow token
+triggers no workflow by itself, and merges the pull request once every check
+passed (`kobox/tools/pins/merge-when-green.sh`), then starts `kobox-ci` on
+`main`, whose newest commit the Tuesday window installs only when green. A pull
+request whose CI fails stays open with a comment. Nextcloud is never merged by
+itself: its upgrade moves a database. Within its major it gets a pull request
+for a person; a new major opens an issue instead, because its PHP requirement
+and `user_saml` need a person. A merged pin goes out the next Tuesday, and the
+window goes back by itself if the box does not hold. Run it by hand from the Actions tab (`workflow_dispatch`), or locally:
 
 ```
 cd kobox && pnpm build && node dist/tools/watchPins.js plan
@@ -227,19 +233,23 @@ another file; the E2E uses it to pin local fixtures.
 
 Debian 13 ships rTorrent 0.9.8 (2019), which private trackers refuse for its
 known flaws, and upstream publishes source only. So KoBox builds it once in CI
-and pins the result:
+and pins the result. The weekly watch does it all when upstream publishes a
+new version:
 
-1. Add the sha256 of upstream's `libtorrent-<v>.tar.gz` and
-   `rtorrent-<v>.tar.gz` to `kobox/tools/rtorrent/build.sh`.
-2. Push the tag `rtorrent-v<v>`: `.github/workflows/rtorrent-build.yml` builds
-   it in `debian:trixie` (libtorrent linked statically) and publishes
+1. It records the sha256 of upstream's `libtorrent-<v>.tar.gz` and
+   `rtorrent-<v>.tar.gz` in `kobox/tools/rtorrent/upstream.sha256`
+   (`add-upstream-sums.sh`), on a branch `pins/rtorrent-<v>`.
+2. `.github/workflows/rtorrent-build.yml` builds it there in `debian:trixie`
+   (libtorrent linked statically) and publishes
    `rtorrent-<v>-trixie-amd64.tar.gz` as a release of this repository.
-3. Pin that asset as `rtorrent` in `pins.json` (its sha256 is on the release
-   page), and check the member config against the new release: rTorrent
-   refuses to start on a command it no longer knows.
+3. It pins that asset as `rtorrent` in `pins.json` and in the e2e's
+   `test/fixtures/pins-e2e.json`, opens the pull request and merges it once
+   the CI passed. The end-to-end tests run members on the new build: a config
+   command the release no longer knows stops rTorrent there, and the pull
+   request stays open for a person.
 
-The weekly watch opens an issue when upstream publishes a newer rTorrent,
-rather than a pull request.
+By hand, the same steps: `add-upstream-sums.sh <v>`, push the tag
+`rtorrent-v<v>`, pin the asset.
 
 Each build lives in `/usr/local/lib/kobox-rtorrent/<sha256>/`, so placing a new
 one restarts nobody. `kobox install` then renders every member's rTorrent
