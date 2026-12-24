@@ -146,6 +146,9 @@ describe('RunInstallation', () => {
       'render-rutorrent-users',
       // and the kernel's hold on their ports, which earlier releases did not render
       'reserve-member-ports',
+      // and each member's blocklist drop-in, which their rTorrent reads at start:
+      // written for a former build, it stops the new one
+      'render-blocklist-filters',
       // and each member's rTorrent, for the build this release pins
       'render-rtorrent-configs',
     ]);
@@ -278,6 +281,9 @@ describe('RunInstallation', () => {
       'render-rutorrent-users',
       // and the kernel's hold on their ports, which earlier releases did not render
       'reserve-member-ports',
+      // and each member's blocklist drop-in, which their rTorrent reads at start:
+      // written for a former build, it stops the new one
+      'render-blocklist-filters',
       // and each member's rTorrent, for the build this release pins
       'render-rtorrent-configs',
     ]);
