@@ -1,0 +1,35 @@
+# Builds the rTorrent that KoBox installs, and publishes it as a release asset
+# that kobox/pins.json pins by sha256. Debian 13 ships rTorrent 0.9.8 (2019),
+# which private trackers now refuse for its known flaws; upstream's releases
+# are source only, so the box gets a binary built once here, never on itself.
+#
+# Push a tag `rtorrent-v<version>` (the version must have its upstream sha256
+# in kobox/tools/rtorrent/build.sh), then pin the asset's sha256 in pins.json.
+name: rtorrent-build
+
+on:
+  push:
+    tags: ['rtorrent-v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: build rTorrent for Debian 13
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # the Debian release the box runs: the binary links its curl and OpenSSL
+    container: debian:trixie
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: bash kobox/tools/rtorrent/build.sh "${GITHUB_REF_NAME#rtorrent-v}" out
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          apt-get install -y -qq --no-install-recommends gh >/dev/null
+          gh release create "$GITHUB_REF_NAME" out/*.tar.gz --repo "$GITHUB_REPOSITORY" \
+            --title "$GITHUB_REF_NAME" \
+            --notes "rTorrent ${GITHUB_REF_NAME#rtorrent-v} built for Debian 13 (x86_64) by kobox/tools/rtorrent/build.sh. Pin its sha256 in kobox/pins.json."
