@@ -21,6 +21,20 @@ export interface BuildDiskPort {
 
 export interface ReleaseUpgradePort {
   execute(input: { readonly to: string; readonly now: string }): Promise<unknown>;
+  // back to the release that ran before the last upgrade
+  rollback(input: { readonly now: string }): Promise<unknown>;
+}
+
+// The release a window went back from, kept until a newer one is published.
+export interface RejectedReleasePort {
+  sha(): Promise<string | undefined>;
+  record(sha: string): Promise<void>;
+}
+
+// Watches the box a while after an install: what is wrong at the end, and
+// what went wrong meanwhile. Empty when the box stayed whole.
+export interface ReleaseHealthPort {
+  watch(): Promise<readonly string[]>;
 }
 
 // kobox install, run by the release now current

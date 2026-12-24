@@ -20,6 +20,7 @@ const NEEDS_AN_ADMIN: ReadonlySet<string> = new Set<
   'SystemUpdatesFailed',
   'SystemUpdatesStalled',
   'WeeklyMaintenanceStopped',
+  'KoboxUpgradeRolledBack',
 ]);
 
 // for the operator alone whatever they carry

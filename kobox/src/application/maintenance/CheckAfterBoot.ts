@@ -1,13 +1,8 @@
+import { problemsIn, type BoxState } from '../../domain/maintenance/releaseHealth.js';
 import type { MaintenanceNotificationPort } from './NightlyUpgradePorts.js';
 
 // what a box that just started looks like from the root worker's side
-export interface BootState {
-  readonly failedUnits: readonly string[];
-  readonly firewallActive: boolean;
-  // members whose rTorrent is enabled and not running
-  readonly stoppedRtorrents: readonly string[];
-  readonly portalAnswers: boolean;
-}
+export type BootState = BoxState;
 
 export interface BootProbePort {
   state(): Promise<BootState>;
@@ -24,13 +19,7 @@ export class CheckAfterBoot {
   constructor(private readonly deps: Deps) {}
 
   async execute(): Promise<void> {
-    const state = await this.deps.probe.state();
-    const problems = [
-      ...(state.failedUnits.length > 0 ? [`failed units: ${state.failedUnits.join(', ')}`] : []),
-      ...(state.firewallActive ? [] : ['the firewall is not loaded']),
-      ...state.stoppedRtorrents.map((member) => `rTorrent is not running for ${member}`),
-      ...(state.portalAnswers ? [] : ['the portal does not answer']),
-    ];
+    const problems = problemsIn(await this.deps.probe.state());
     await this.deps.notifications.notify({ type: 'BoxRestarted', problems });
   }
 }

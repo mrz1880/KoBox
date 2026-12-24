@@ -1,11 +1,13 @@
 import { statfs } from 'node:fs/promises';
 import type { BootProbePort, BootState } from '../../application/maintenance/CheckAfterBoot.js';
+import { problemsAfterUpgrade, type HealthSample } from '../../domain/maintenance/releaseHealth.js';
 import type { ReleaseRepositoryPort } from '../../application/maintenance/ReleaseRepositoryPort.js';
 import type {
   BuildDiskPort,
   CurrentReleasePort,
   InstallRunPort,
   MachinePort,
+  ReleaseHealthPort,
 } from '../../application/maintenance/WeeklyMaintenancePorts.js';
 import { runOrThrow, type CommandRunner } from './CommandRunner.js';
 
@@ -73,6 +75,19 @@ export class SystemdBootProbe implements BootProbePort {
     };
   }
 
+  // the state, and how many times systemd restarted each member's rTorrent
+  async sample(): Promise<HealthSample> {
+    const rtorrentRestarts = new Map<string, number>();
+    for (const member of await this.enabledRtorrents()) {
+      const result = await this.runner.run({
+        command: 'systemctl',
+        args: ['show', '-p', 'NRestarts', '--value', `rtorrent-${member}`],
+      });
+      rtorrentRestarts.set(member, Number(result.stdout.trim()) || 0);
+    }
+    return { ...(await this.state()), rtorrentRestarts };
+  }
+
   private async failedUnits(): Promise<string[]> {
     const result = await this.runner.run({
       command: 'systemctl',
@@ -88,16 +103,19 @@ export class SystemdBootProbe implements BootProbePort {
   }
 
   // an enabled rTorrent is a member who is not suspended
-  private async stoppedRtorrents(): Promise<string[]> {
+  private async enabledRtorrents(): Promise<string[]> {
     const result = await this.runner.run({
       command: 'systemctl',
       args: ['list-unit-files', 'rtorrent-*.service', '--state=enabled', '--plain', '--no-legend'],
     });
-    const members = words(result.stdout)
+    return words(result.stdout)
       .map(([unit]) => RTORRENT_UNIT.exec(unit ?? '')?.[1])
       .filter((member): member is string => member !== undefined);
+  }
+
+  private async stoppedRtorrents(): Promise<string[]> {
     const stopped: string[] = [];
-    for (const member of members) {
+    for (const member of await this.enabledRtorrents()) {
       if (!(await this.isActive(`rtorrent-${member}`))) {
         stopped.push(member);
       }
@@ -122,6 +140,27 @@ export class SystemdBootProbe implements BootProbePort {
     });
     const status = Number(result.stdout.trim());
     return status >= 200 && status < 400;
+  }
+}
+
+// an install restarts each member's rTorrent and the portal: let them come up
+const SETTLE_MS = 120_000;
+// long enough for a crash loop to show in systemd's restart count
+const WATCH_MS = 480_000;
+
+// Ten minutes after an install: whatever the box shows at the end, and
+// whatever restarted in the eight minutes it was watched.
+export class WatchedReleaseHealth implements ReleaseHealthPort {
+  constructor(
+    private readonly probe: { sample(): Promise<HealthSample> },
+    private readonly sleep: (ms: number) => Promise<void>,
+  ) {}
+
+  async watch(): Promise<readonly string[]> {
+    await this.sleep(SETTLE_MS);
+    const before = await this.probe.sample();
+    await this.sleep(WATCH_MS);
+    return problemsAfterUpgrade(before, await this.probe.sample());
   }
 }
 

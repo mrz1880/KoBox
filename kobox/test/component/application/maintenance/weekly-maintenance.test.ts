@@ -15,6 +15,11 @@ class Box {
   announcedFor: string | undefined;
   failing: 'upgrade' | 'install' | undefined;
   githubDown = false;
+  // what watching the box after the install finds wrong
+  problemsAfterInstall: string[] = [];
+  rollbackFails = false;
+  // the release the window went back from, kept between two Tuesdays
+  rejected: string | undefined;
   readonly did: string[] = [];
   readonly sent: MaintenanceEvent[] = [];
 }
@@ -33,6 +38,24 @@ function windowOf(box: Box): Promise<void> {
           return Promise.reject(new Error('build failed'));
         }
         box.did.push(`upgrade ${to}`);
+        return Promise.resolve();
+      },
+      rollback: () => {
+        if (box.rollbackFails) {
+          return Promise.reject(new Error('worker did not come up'));
+        }
+        box.did.push('rollback');
+        box.failing = undefined;
+        // the release it returns to installs as it did before
+        box.problemsAfterInstall = [];
+        return Promise.resolve();
+      },
+    },
+    health: { watch: () => Promise.resolve(box.problemsAfterInstall) },
+    rejected: {
+      sha: () => Promise.resolve(box.rejected),
+      record: (sha: string) => {
+        box.rejected = sha;
         return Promise.resolve();
       },
     },
@@ -106,9 +129,9 @@ describe('the Tuesday 05:00 window', () => {
     expect(box.sent).toEqual([{ type: 'KoboxUpgradeHeldBack', reason: 'not-enough-space', sha: 'bbb' }]);
   });
 
-  // a box left on a release that did not install is no box to restart
-  it.each(['upgrade', 'install'] as const)('should_stop_at_a_failed_%s_and_say_so', async (step) => {
-    box.failing = step;
+  // a failed upgrade flips back by itself, and is no box to restart
+  it('should_stop_at_a_failed_upgrade_and_say_so', async () => {
+    box.failing = 'upgrade';
     box.rebootRequired = true;
     box.announcedFor = TUESDAY;
 
@@ -116,8 +139,73 @@ describe('the Tuesday 05:00 window', () => {
 
     expect(box.did).not.toContain('restart');
     expect(box.sent).toEqual([
-      expect.objectContaining({ type: 'WeeklyMaintenanceStopped', step }),
+      expect.objectContaining({ type: 'WeeklyMaintenanceStopped', step: 'upgrade' }),
     ]);
+  });
+
+  // a release that does not install leaves the box half converged
+  it('should_go_back_to_the_previous_release_when_the_install_fails', async () => {
+    box.failing = 'install';
+    box.rebootRequired = true;
+    box.announcedFor = TUESDAY;
+
+    await windowOf(box);
+
+    expect(box.did).toEqual(['upgrade bbb', 'rollback', 'install']);
+    expect(box.sent).toEqual([
+      { type: 'KoboxUpgradeRolledBack', from: 'aaa', to: 'bbb', problems: ['the install failed: nginx -t failed'] },
+    ]);
+  });
+
+  // the members find a broken release at breakfast otherwise, with nobody up
+  it('should_go_back_to_the_previous_release_when_the_box_is_not_whole_after_the_install', async () => {
+    box.problemsAfterInstall = ['rTorrent restarted 8 times for alice while KoBox watched'];
+    box.rebootRequired = true;
+    box.announcedFor = TUESDAY;
+
+    await windowOf(box);
+
+    expect(box.did).toEqual(['upgrade bbb', 'install', 'rollback', 'install']);
+    expect(box.sent).toEqual([
+      {
+        type: 'KoboxUpgradeRolledBack',
+        from: 'aaa',
+        to: 'bbb',
+        problems: ['rTorrent restarted 8 times for alice while KoBox watched'],
+      },
+    ]);
+  });
+
+  // the one case nobody can fix at 05:00 without a person: every admin hears it
+  it('should_say_what_was_wrong_when_going_back_fails_too', async () => {
+    box.problemsAfterInstall = ['the portal does not answer'];
+    box.rollbackFails = true;
+    box.rebootRequired = true;
+    box.announcedFor = TUESDAY;
+
+    await windowOf(box);
+
+    expect(box.did).toEqual(['upgrade bbb', 'install']);
+    expect(box.sent).toEqual([
+      {
+        type: 'WeeklyMaintenanceStopped',
+        step: 'rollback',
+        detail: 'the portal does not answer; going back failed: worker did not come up',
+      },
+    ]);
+  });
+
+  // the same broken release would come back every Tuesday, and go again
+  it('should_not_install_again_a_release_it_went_back_from', async () => {
+    box.problemsAfterInstall = ['the portal does not answer'];
+    await windowOf(box);
+    box.did.length = 0;
+    box.sent.length = 0;
+
+    await windowOf(box);
+
+    expect(box.did).toEqual([]);
+    expect(box.sent).toEqual([{ type: 'KoboxUpgradeHeldBack', reason: 'rolled-back', sha: 'bbb' }]);
   });
 
   it('should_restart_last_when_debian_awaits_it_and_the_members_were_told', async () => {

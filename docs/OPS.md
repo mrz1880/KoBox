@@ -483,7 +483,18 @@ a new release restarts the worker. In order:
    skipped or neutral) and at least 30 GiB is free where releases are built:
    `kobox upgrade --to <sha>`, then `kobox install` run by the new release, so
    changed component pins come in too. A failed upgrade flips back by itself.
-3. **A restart?** Only when Debian awaits one **and** the members were told
+   A release an earlier window went back from (step 3) is not installed
+   again: the window waits for a newer one (`/var/lib/kobox/rejected-release`).
+3. **Did it hold?** Two minutes after the install, then eight minutes later,
+   it reads the box: failed units, firewall, each member's rTorrent (running,
+   and how many times systemd restarted it), the portal. A failed install, a
+   problem at the end, or an rTorrent restarted in between (a crash loop reads
+   "active" between two crashes) sends KoBox back: `kobox upgrade --rollback`,
+   then `kobox install` by the previous release, which renders its own configs
+   and rTorrent build again. Every admin is told what broke, and the box is
+   not restarted that week. The watch runs in the release doing the window,
+   so a change to it takes effect the Tuesday after it is installed.
+4. **A restart?** Only when Debian awaits one **and** the members were told
    on Monday for today. Awaited since Monday evening: it waits a week.
 
 A failed step ends the window there, and the box is not restarted. Nothing is
@@ -494,10 +505,12 @@ What the operator hears (ntfy, the alert address):
 | Notice | Who | Means |
 |---|---|---|
 | KoBox upgraded to `<sha>` | operator | done; `kobox upgrade --rollback` brings the previous one back |
+| KoBox went back to `<sha>` | every admin | the new release broke the box (the notice lists what); find why before a newer release is published |
+| `<sha>` not installed again | operator | the newest release is the one a window went back from |
 | `<sha>` waits for its CI | operator | a check failed or still runs: KoBox stays this week |
 | could not look up its newest release | operator | GitHub did not answer, or `origin` is not on GitHub |
 | not installed: the disk is too full | every admin | free space, next Tuesday tries again |
-| maintenance stopped at the upgrade / install | every admin | the step and its error; the box was not restarted |
+| maintenance stopped at the upgrade / rollback | every admin | the step and its error; the box was not restarted. At the rollback, KoBox may be left on the broken release: `kobox upgrade --rollback` by hand |
 | maintenance skipped this week | operator | the worker was in a job |
 | the box restarted, everything came back | operator | from the check after the start |
 | the box restarted with N problems | every admin | failed units, firewall not loaded, a member's rTorrent down, portal not answering |

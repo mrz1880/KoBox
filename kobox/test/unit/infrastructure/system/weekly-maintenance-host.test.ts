@@ -9,7 +9,9 @@ import {
   LedgerCurrentRelease,
   SystemdBootProbe,
   SystemdMachine,
+  WatchedReleaseHealth,
 } from '../../../../src/infrastructure/system/WeeklyMaintenanceHost.js';
+import type { HealthSample } from '../../../../src/domain/maintenance/releaseHealth.js';
 
 // answers by whole command line, 'systemctl is-active nginx' and so on
 class ScriptedRunner implements CommandRunner {
@@ -81,6 +83,21 @@ describe('the box as it stands after starting', () => {
     });
   });
 
+  // a crash-looping rTorrent reads active between two crashes: its count does not lie
+  it('should_count_how_many_times_systemd_restarted_each_members_rtorrent', async () => {
+    const runner = new ScriptedRunner({
+      'systemctl list-unit-files rtorrent-*.service --state=enabled --plain --no-legend': {
+        stdout: 'rtorrent-alice.service enabled enabled\nrtorrent-bob.service enabled enabled\n',
+      },
+      'systemctl show -p NRestarts --value rtorrent-alice': { stdout: '0\n' },
+      'systemctl show -p NRestarts --value rtorrent-bob': { stdout: '8\n' },
+    });
+
+    const sample = await new SystemdBootProbe(runner, 8189).sample();
+
+    expect(sample.rtorrentRestarts).toEqual(new Map([['alice', 0], ['bob', 8]]));
+  });
+
   it('should_take_a_portal_answering_an_error_or_nothing_as_down', async () => {
     const runner = new ScriptedRunner({
       'systemctl is-active kobox-firewall': { stdout: 'active\n' },
@@ -90,3 +107,30 @@ describe('the box as it stands after starting', () => {
     expect((await new SystemdBootProbe(runner, 8189).state()).portalAnswers).toBe(false);
   });
 });
+
+describe('watching the box after an install', () => {
+  const whole: HealthSample = {
+    failedUnits: [],
+    firewallActive: true,
+    stoppedRtorrents: [],
+    portalAnswers: true,
+    rtorrentRestarts: new Map([['alice', 1]]),
+  };
+
+  // read once restarts are over, then again later: what changed in between is the release's doing
+  it('should_let_the_box_settle_then_compare_two_reads_minutes_apart', async () => {
+    const reads = [whole, { ...whole, rtorrentRestarts: new Map([['alice', 4]]) }];
+    const slept: number[] = [];
+    const health = new WatchedReleaseHealth(
+      { sample: () => Promise.resolve(reads.shift() ?? whole) },
+      (ms) => {
+        slept.push(ms);
+        return Promise.resolve();
+      },
+    );
+
+    expect(await health.watch()).toEqual(['rTorrent restarted 3 times for alice while KoBox watched']);
+    expect(slept).toEqual([120_000, 480_000]);
+  });
+});
+

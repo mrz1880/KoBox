@@ -142,6 +142,15 @@ function heldBackNotice(event: KoboxUpgradeHeldBack): Notice {
         page: '/admin/health',
         priority: 'high',
       };
+    case 'rolled-back':
+      return {
+        title: `KoBox ${short(event.sha)} not installed again`,
+        facts: [
+          `An earlier Tuesday window installed ${short(event.sha)}, found the box broken and went back: KoBox waits for a newer release.`,
+        ],
+        page: '/admin/health',
+        priority: 'default',
+      };
     case 'release-unknown':
       return {
         title: 'KoBox could not look up its newest release',
@@ -381,6 +390,18 @@ function noticeOf(event: AnyDomainEvent): Notice {
         ],
         page: '/admin/health',
         priority: 'default',
+      };
+    case 'KoboxUpgradeRolledBack':
+      return {
+        title: `KoBox went back to ${event.from === undefined ? 'its previous release' : short(event.from)}`,
+        facts: [
+          `The Tuesday window installed ${short(event.to)}, whose CI had passed, then watched the box and found it broken:`,
+          ...event.problems,
+          'KoBox went back to the release it ran before and installed it again. The box was not restarted.',
+        ],
+        todo: `Find what ${short(event.to)} broke before the next Tuesday: the window installs the newest release again if it is still ${short(event.to)}.`,
+        page: '/admin/health',
+        priority: 'high',
       };
     case 'KoboxUpgradeHeldBack':
       return heldBackNotice(event);
