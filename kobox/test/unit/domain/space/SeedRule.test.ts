@@ -29,6 +29,16 @@ describe('SeedRule', () => {
     expect(SeedRule.of(raw)).toMatchObject(raw);
   });
 
+  // the most days kept are whole days within the limits, and never fewer than
+  // the days a torrent must seed first: that rule would contradict itself
+  it.each([
+    { ratio: 2, days: 7, atMostDays: 6 },
+    { ratio: 2, days: 7, atMostDays: 7.5 },
+    { ratio: 2, days: 7, atMostDays: 366 },
+  ])('should_refuse_most_days_kept_that_are_not_whole_days_from_the_days_asked_%o', (raw) => {
+    expect(() => SeedRule.of(raw)).toThrow(InvalidSeedRuleError);
+  });
+
   // a member may ask only for days, whatever was given back
   it('should_accept_a_rule_without_a_minimum_ratio', () => {
     expect(SeedRule.of({ days: 14 }).ratio).toBeUndefined();
@@ -69,6 +79,16 @@ describe('SeedRule', () => {
       it('should_not_be_met_an_hour_before_the_days_asked_have_passed', () => {
         expect(daysOnly.isMetBy({ ratio: 5, finishedAt: '2026-11-02T13:00:00.000Z' }, now)).toBe(
           false,
+        );
+      });
+    });
+
+    describe('with a most days kept', () => {
+      const capped = SeedRule.of({ ratio: 2, days: 1, atMostDays: 60 });
+
+      it('should_be_met_below_the_ratio_once_the_most_days_have_passed', () => {
+        expect(capped.isMetBy({ ratio: 0.3, finishedAt: '2026-09-10T12:00:00.000Z' }, now)).toBe(
+          true,
         );
       });
     });

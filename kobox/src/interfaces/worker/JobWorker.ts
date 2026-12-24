@@ -59,6 +59,15 @@ export interface JobWorkerDeps {
 
 // The only privileged consumer. Payloads were schema-checked at enqueue and at
 // claim; reconstructing Value Objects here is the final, authoritative gate.
+// A member's rule as the wire carries it: a null ratio is a rule on days alone.
+function memberRuleOf(rule: {
+  readonly ratio: number | null;
+  readonly days: number;
+  readonly atMostDays?: number | undefined;
+}): SeedRule {
+  return SeedRule.of({ ratio: rule.ratio ?? undefined, days: rule.days, atMostDays: rule.atMostDays });
+}
+
 export class JobWorker {
   constructor(private readonly deps: JobWorkerDeps) {}
 
@@ -500,11 +509,23 @@ export class JobWorker {
               ? { kind: 'box' }
               : {
                   kind: 'own',
-                  rule: SeedRule.of({ ratio: rule.ratio ?? undefined, days: rule.days }),
+                  rule: memberRuleOf(rule),
                 },
         });
         return job;
       }
+      case 'set-folder-seed-rule':
+        await this.deps.space.setFolderSeedRule.execute({
+          username: Username.parse(job.payload.username),
+          folder: { label: Label.parse(job.payload.label), rule: memberRuleOf(job.payload.rule) },
+        });
+        return job;
+      case 'remove-folder-seed-rule':
+        await this.deps.space.setFolderSeedRule.putBack({
+          username: Username.parse(job.payload.username),
+          label: Label.parse(job.payload.label),
+        });
+        return job;
       case 'add-user-address':
       case 'remove-user-address': {
         const report = await this.deps.trackers.manageUserAddress.execute({

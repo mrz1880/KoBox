@@ -293,6 +293,8 @@ export function followUpsOf(completed: CompletedJob): readonly FollowUp[] {
     case 'set-automatic-cleanup':
     case 'set-seed-rule':
     case 'set-own-seed-rule':
+    case 'set-folder-seed-rule':
+    case 'remove-folder-seed-rule':
       return NOTHING;
   }
   // every job type is listed above: one added to the contract does not compile

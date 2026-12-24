@@ -26,7 +26,7 @@ import type {
 import { AUTOMATIC_CLEANUPS, type AutomaticCleanup } from '../../../domain/space/AutomaticCleanup.js';
 import { CLEANUP_TIMINGS, type CleanupTiming } from '../../../domain/space/CleanupTiming.js';
 import type { CleanupReport } from '../../../domain/space/CleanupReport.js';
-import { SEED_RULE_LIMITS } from '../../../domain/space/SeedRule.js';
+import { SEED_RULE_LIMITS, type SeedRule } from '../../../domain/space/SeedRule.js';
 import { typedSeedRule } from '../typedSeedRule.js';
 import { formatRatioBound } from '../views/ratio.js';
 import type { TorrentInstanceRepository } from '../../../domain/torrent/ports.js';
@@ -240,7 +240,7 @@ export interface UserRoutesDeps {
   // what the member's last cleanups deleted and kept, by hand and on its own
   readonly cleanupReports: CleanupReportRepository;
   // what the member lets KoBox delete on its own, and the rule they answer to
-  readonly spacePreferences: Pick<SpacePreferenceRepository, 'find' | 'findSeedRule'>;
+  readonly spacePreferences: Pick<SpacePreferenceRepository, 'find' | 'findSeedRule' | 'findFolderSeedRules'>;
   // the box's rule, which a member keeps until they set their own
   readonly seedRule: Pick<SeedRuleRepository, 'get'>;
 }
@@ -291,12 +291,16 @@ async function automaticCleanupFacts(
 
 // The rule a member's torrents answer to, and the box's they may keep.
 async function seedRuleFacts(
-  deps: Pick<UserRoutesDeps, 'spacePreferences' | 'seedRule'>,
+  deps: Pick<UserRoutesDeps, 'spacePreferences' | 'seedRule' | 'instances'>,
   username: Username,
 ): Promise<AccessFacts['seedRule']> {
+  const instance = await deps.instances.findByUsername(username);
   return {
     box: await deps.seedRule.get(),
     choice: await deps.spacePreferences.findSeedRule(username),
+    folders: await deps.spacePreferences.findFolderSeedRules(username),
+    // the folders the member named; the root watch dir has no label
+    memberFolders: (instance?.watchDirs ?? []).flatMap((dir) => (dir.label === undefined ? [] : [dir.label])),
   };
 }
 
@@ -1167,10 +1171,63 @@ export function registerUserRoutes(
 
   // A member keeps the box's rule or sets their own, from days and a ratio
   // that may be left empty. The value object decides what is valid.
+  // The fields of a rule a member types: the ratio and the most days kept
+  // may be left empty.
+  const memberRuleFields = {
+    days: z.coerce.number(),
+    ratio: z.string(),
+    atMostDays: z.string().optional(),
+  };
   const ownSeedRuleSchema = z.discriminatedUnion('rule', [
     z.object({ rule: z.literal('box') }),
-    z.object({ rule: z.literal('own'), days: z.coerce.number(), ratio: z.string() }),
+    z.object({ rule: z.literal('own'), ...memberRuleFields }),
   ]);
+  const folderSeedRuleSchema = z.object({ label: z.string(), ...memberRuleFields });
+  const folderSchema = z.object({ label: z.string() });
+
+  // The rule a member typed, or the flash saying which bound it broke. The
+  // most days kept get their own words: they depend on the days asked.
+  function memberRuleFrom(
+    form: { readonly days: number; readonly ratio: string; readonly atMostDays?: string | undefined },
+    viewer: Viewer,
+  ): { readonly rule: SeedRule } | { readonly refusal: string } {
+    const typed = { days: form.days, ratio: form.ratio === '' ? undefined : Number(form.ratio) };
+    const atMostDays =
+      form.atMostDays === undefined || form.atMostDays === '' ? undefined : Number(form.atMostDays);
+    const rule = typedSeedRule({ ...typed, atMostDays });
+    if (rule !== undefined) {
+      return { rule };
+    }
+    const { ratio, days } = SEED_RULE_LIMITS;
+    if (atMostDays !== undefined && typedSeedRule(typed) !== undefined) {
+      return {
+        refusal: viewer.t(
+          'Nothing was saved: a torrent is kept at most from the days asked to {daysMax} days.',
+          { daysMax: String(days.max) },
+        ),
+      };
+    }
+    return {
+      refusal: viewer.t(
+        'Nothing was saved: the days go from {daysMin} to {daysMax}, the ratio, when you set one, from {ratioMin} to {ratioMax}.',
+        {
+          daysMin: String(days.min),
+          daysMax: String(days.max),
+          ratioMin: formatRatioBound(ratio.min, viewer),
+          ratioMax: formatRatioBound(ratio.max, viewer),
+        },
+      ),
+    };
+  }
+
+  // a rule as the job carries it: a null ratio is a rule on days alone
+  function wireRuleOf(rule: SeedRule): { ratio: number | null; days: number; atMostDays?: number } {
+    return {
+      ratio: rule.ratio ?? null,
+      days: rule.days,
+      ...(rule.atMostDays !== undefined && { atMostDays: rule.atMostDays }),
+    };
+  }
 
   // The username comes from the session: a member only ever sets their own.
   server.post('/access/seed-rule', async (request, reply) => {
@@ -1182,33 +1239,64 @@ export function registerUserRoutes(
     if (!parsed.success) {
       return reply.code(400).send();
     }
+    const viewer = viewerOf(session, request);
     const form = parsed.data;
-    const rule =
-      form.rule === 'box'
-        ? null
-        : typedSeedRule({ days: form.days, ratio: form.ratio === '' ? undefined : Number(form.ratio) });
-    if (rule === undefined) {
-      const viewer = viewerOf(session, request);
-      const { ratio, days } = SEED_RULE_LIMITS;
-      return redirectWithFlash(
-        reply,
-        '/access',
-        viewer.t(
-          'Nothing was saved: the days go from {daysMin} to {daysMax}, the ratio, when you set one, from {ratioMin} to {ratioMax}.',
-          {
-            daysMin: String(days.min),
-            daysMax: String(days.max),
-            ratioMin: formatRatioBound(ratio.min, viewer),
-            ratioMax: formatRatioBound(ratio.max, viewer),
-          },
-        ),
-      );
+    let rule: SeedRule | null = null;
+    if (form.rule === 'own') {
+      const typed = memberRuleFrom(form, viewer);
+      if ('refusal' in typed) {
+        return redirectWithFlash(reply, '/access', typed.refusal);
+      }
+      rule = typed.rule;
     }
     const job = await deps.queue.enqueue(
       buildJob.setOwnSeedRule({
         username: session.username.value,
-        rule: rule === null ? null : { ratio: rule.ratio ?? null, days: rule.days },
+        rule: rule === null ? null : wireRuleOf(rule),
       }),
+    );
+    return redirectOnceApplied(reply, deps.awaitJob, job, '/access', viewer.t('Saved. The next hourly pass applies it.'));
+  });
+
+  // A member sets one of their folders apart from their usual rule, or
+  // replaces the rule of one set apart already.
+  server.post('/access/seed-rule/folders', async (request, reply) => {
+    const session = await guards.requireCsrf(request, reply);
+    if (session === undefined) {
+      return;
+    }
+    const parsed = folderSeedRuleSchema.safeParse(request.body);
+    const label = parsed.success ? parseLabel(parsed.data.label) : undefined;
+    if (!parsed.success || label === undefined) {
+      return reply.code(400).send();
+    }
+    const viewer = viewerOf(session, request);
+    const typed = memberRuleFrom(parsed.data, viewer);
+    if ('refusal' in typed) {
+      return redirectWithFlash(reply, '/access', typed.refusal);
+    }
+    const job = await deps.queue.enqueue(
+      buildJob.setFolderSeedRule({
+        username: session.username.value,
+        label: label.value,
+        rule: wireRuleOf(typed.rule),
+      }),
+    );
+    return redirectOnceApplied(reply, deps.awaitJob, job, '/access', viewer.t('Saved. The next hourly pass applies it.'));
+  });
+
+  server.post('/access/seed-rule/folders/remove', async (request, reply) => {
+    const session = await guards.requireCsrf(request, reply);
+    if (session === undefined) {
+      return;
+    }
+    const parsed = folderSchema.safeParse(request.body);
+    const label = parsed.success ? parseLabel(parsed.data.label) : undefined;
+    if (label === undefined) {
+      return reply.code(400).send();
+    }
+    const job = await deps.queue.enqueue(
+      buildJob.removeFolderSeedRule({ username: session.username.value, label: label.value }),
     );
     return redirectOnceApplied(
       reply,

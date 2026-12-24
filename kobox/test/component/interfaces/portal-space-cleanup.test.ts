@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { CleanupCandidate, type CleanupReason } from '../../../src/domain/space/CleanupCandidate.js';
 import { CleanupReport, type SkipReason } from '../../../src/domain/space/CleanupReport.js';
 import { SeedRule } from '../../../src/domain/space/SeedRule.js';
+import { SeedRules } from '../../../src/domain/space/SeedRules.js';
 import { InfoHash } from '../../../src/domain/torrent/InfoHash.js';
 import { Quota } from '../../../src/domain/user/Quota.js';
 import { VolumeSpace } from '../../../src/domain/user/VolumeSpace.js';
@@ -46,7 +47,7 @@ async function snapshotWithThreeCandidates(judgedBy: SeedRule = SeedRule.DEFAULT
       candidate(SENT, 'Sent.Release', 30, 'alreadySent'),
     ],
     TAKEN_AT,
-    judgedBy,
+    SeedRules.of(judgedBy, []),
   );
 }
 
@@ -120,7 +121,7 @@ describe('the cleanup page', () => {
   });
 
   it('should_say_there_is_nothing_to_clean_while_the_torrents_still_seed', async () => {
-    await world.cleanupSnapshots.replace(alice, [], TAKEN_AT, SeedRule.DEFAULT);
+    await world.cleanupSnapshots.replace(alice, [], TAKEN_AT, SeedRules.of(SeedRule.DEFAULT, []));
 
     expect(await cleanupPageOf(member)).toContain(
       'Nothing to clean yet: your torrents are still seeding.',
@@ -167,7 +168,7 @@ describe('the cleanup page', () => {
       alice,
       [candidate(SEEDED, 'Big.Release', 50, 'seeded', '2026-07-24T08:00:00.000Z')],
       TAKEN_AT,
-      SeedRule.DEFAULT,
+      SeedRules.of(SeedRule.DEFAULT, []),
     );
 
     expect(await cleanupPageOf(member)).toContain('Ratio 2.4 after 1 day<');
@@ -189,12 +190,26 @@ describe('the cleanup page', () => {
       alice,
       [candidate(SEEDED, 'Big.Release', 50, 'seeded')],
       TAKEN_AT,
-      SeedRule.of({ days: 7 }),
+      SeedRules.of(SeedRule.of({ days: 7 }), []),
     );
     await world.spacePreferences.chooseSeedRule(alice, { kind: 'box' });
 
     expect(await cleanupPageOf(member)).toContain(
       '<td class="reason">Finished 12 days ago (your rule: 7 days)<br>',
+    );
+  });
+
+  // below the ratio, a line goes only because it was kept the most days
+  it('should_word_a_line_kept_the_most_days_after_that_limit', async () => {
+    await world.cleanupSnapshots.replace(
+      alice,
+      [candidate(SEEDED, 'Big.Release', 50, 'seeded')],
+      TAKEN_AT,
+      SeedRules.of(SeedRule.of({ ratio: 3, days: 1, atMostDays: 10 }), []),
+    );
+
+    expect(await cleanupPageOf(member)).toContain(
+      '<td class="reason">Finished 12 days ago, the most your rule keeps a torrent (10 days)<br>',
     );
   });
 
@@ -339,7 +354,7 @@ describe('the cleanup page in French', () => {
       alice,
       [candidate(SEEDED, 'Big.Release', 50, 'seeded', '2026-07-24T08:00:00.000Z')],
       TAKEN_AT,
-      SeedRule.of({ days: 1 }),
+      SeedRules.of(SeedRule.of({ days: 1 }), []),
     );
 
     expect(await cleanupPageOf(member, 'fr-FR')).toContain(
@@ -352,7 +367,7 @@ describe('the cleanup page in French', () => {
       alice,
       [candidate(SEEDED, 'Big.Release', 50, 'seeded')],
       TAKEN_AT,
-      SeedRule.of({ days: 7 }),
+      SeedRules.of(SeedRule.of({ days: 7 }), []),
     );
     await world.spacePreferences.chooseSeedRule(alice, {
       kind: 'own',
@@ -387,7 +402,7 @@ describe('the home points at the cleanup', () => {
 
   it('should_say_in_the_box_that_nothing_can_be_cleaned_yet', async () => {
     await measured(400);
-    await world.cleanupSnapshots.replace(alice, [], TAKEN_AT, SeedRule.DEFAULT);
+    await world.cleanupSnapshots.replace(alice, [], TAKEN_AT, SeedRules.of(SeedRule.DEFAULT, []));
 
     const body = await homeOf(member);
 

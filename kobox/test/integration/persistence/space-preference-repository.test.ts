@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SeedRule } from '../../../src/domain/space/SeedRule.js';
+import { Label } from '../../../src/domain/torrent/Label.js';
 import { Username } from '../../../src/domain/user/Username.js';
 import { KoboxDatabase } from '../../../src/infrastructure/persistence/db.js';
 import { SqliteSpacePreferenceRepository } from '../../../src/infrastructure/persistence/SqliteSpacePreferenceRepository.js';
@@ -97,5 +98,53 @@ describe('SqliteSpacePreferenceRepository', () => {
 
     expect(await repo.find(alice)).toEqual({ automatic: 'sentOrSeeded', timing: 'whenSpaceRunsShort', warned: true });
     expect(await repo.findSeedRule(alice)).toEqual({ kind: 'own', rule: SeedRule.of({ days: 14 }) });
+  });
+
+  it('should_remember_the_most_days_a_member_keeps_a_torrent', async () => {
+    const rule = SeedRule.of({ ratio: 2, days: 1, atMostDays: 60 });
+
+    await repo.chooseSeedRule(alice, { kind: 'own', rule });
+
+    expect(await repo.findSeedRule(alice)).toEqual({ kind: 'own', rule });
+  });
+
+  describe('folders set apart', () => {
+    const films = Label.parse('Films');
+    const series = Label.parse('Series');
+
+    it('should_set_no_folder_apart_until_the_member_does', async () => {
+      expect(await repo.findFolderSeedRules(alice)).toEqual([]);
+    });
+
+    it('should_remember_the_rule_of_each_folder_for_the_member_alone', async () => {
+      await repo.setFolderSeedRule(alice, { label: series, rule: SeedRule.of({ days: 30 }) });
+      await repo.setFolderSeedRule(alice, { label: films, rule: SeedRule.of({ days: 30, atMostDays: 40 }) });
+
+      expect(await repo.findFolderSeedRules(alice)).toEqual([
+        { label: films, rule: SeedRule.of({ days: 30, atMostDays: 40 }) },
+        { label: series, rule: SeedRule.of({ days: 30 }) },
+      ]);
+      expect(await repo.findFolderSeedRules(bob)).toEqual([]);
+    });
+
+    it('should_replace_the_rule_of_a_folder_set_apart_again', async () => {
+      await repo.setFolderSeedRule(alice, { label: films, rule: SeedRule.of({ days: 30 }) });
+      await repo.setFolderSeedRule(alice, { label: films, rule: SeedRule.of({ ratio: 1, days: 3 }) });
+
+      expect(await repo.findFolderSeedRules(alice)).toEqual([
+        { label: films, rule: SeedRule.of({ ratio: 1, days: 3 }) },
+      ]);
+    });
+
+    it('should_put_back_only_that_members_folder_under_their_usual_rule', async () => {
+      await repo.setFolderSeedRule(alice, { label: films, rule: SeedRule.of({ days: 30 }) });
+      await repo.setFolderSeedRule(bob, { label: films, rule: SeedRule.of({ days: 30 }) });
+
+      expect(await repo.removeFolderSeedRule(alice, films)).toBe(true);
+      expect(await repo.removeFolderSeedRule(alice, films)).toBe(false);
+
+      expect(await repo.findFolderSeedRules(alice)).toEqual([]);
+      expect(await repo.findFolderSeedRules(bob)).toHaveLength(1);
+    });
   });
 });

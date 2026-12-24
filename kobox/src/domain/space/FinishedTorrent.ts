@@ -1,4 +1,5 @@
 import type { InfoHash } from '../torrent/InfoHash.js';
+import type { Label } from '../torrent/Label.js';
 import type { Quota } from '../user/Quota.js';
 
 // The space context's view of a torrent in a member's rTorrent: what it takes,
@@ -11,4 +12,6 @@ export interface FinishedTorrent {
   readonly ratio: number;
   readonly finishedAt?: string | undefined;
   readonly path: string;
+  // the folder it sits in, which picks the seed rule that judges it
+  readonly label?: Label | undefined;
 }

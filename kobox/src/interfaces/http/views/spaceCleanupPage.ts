@@ -8,6 +8,7 @@ import { flash, page, type Reader, type Viewer } from './layout.js';
 import { formatDay, formatMoment } from './moment.js';
 import { formatRatio } from './ratio.js';
 import type { SeedRule } from '../../../domain/space/SeedRule.js';
+import type { SeedRules } from '../../../domain/space/SeedRules.js';
 import { daysPhrase, isSingular } from './seedRule.js';
 import { CLEANUP_PAGE, CLEANUP_RECALCULATE } from '../../../application/space/cleanupPage.js';
 
@@ -16,7 +17,7 @@ import { CLEANUP_PAGE, CLEANUP_RECALCULATE } from '../../../application/space/cl
 export interface CleanupList {
   readonly proposal: CleanupProposal;
   readonly takenAt: string;
-  readonly judgedBy: SeedRule;
+  readonly judgedBy: SeedRules;
 }
 
 // Why a seeded line may go, in the words of the rule the list was judged by:
@@ -28,6 +29,16 @@ function seededBecause(
   reader: Reader,
 ): string {
   const one = isSingular(days, reader);
+  // short of the ratio, it goes only because it was kept the most days
+  const shortOfRatio = rule.ratio !== undefined && candidate.ratio < rule.ratio;
+  if (shortOfRatio && rule.atMostDays !== undefined && days >= rule.atMostDays) {
+    return reader.t(
+      one
+        ? 'Finished {days} day ago, the most your rule keeps a torrent ({rule})'
+        : 'Finished {days} days ago, the most your rule keeps a torrent ({rule})',
+      { days: String(days), rule: daysPhrase(rule.atMostDays, reader) },
+    );
+  }
   if (rule.ratio === undefined) {
     const finished = one
       ? 'Finished {days} day ago (your rule: {rule})'
@@ -74,7 +85,10 @@ function form(list: CleanupList, viewer: Viewer): RawHtml {
 <input type="hidden" name="_csrf" value="${viewer.csrfToken}">
 <table class="cleanup">
   <thead><tr><th class="pick">${viewer.t('Delete')}</th><th>${viewer.t('Torrent')}</th><th>${viewer.t('Size')}</th><th class="ratio">${viewer.t('Ratio')}</th><th class="finished">${viewer.t('Finished')}</th><th>${viewer.t('Why')}</th></tr></thead>
-  <tbody>${list.proposal.lines.map((line) => row(line, list.takenAt, list.judgedBy, viewer))}</tbody>
+  <tbody>${list.proposal.lines.map((line) =>
+    // each line in the words of the rule of its folder
+    row(line, list.takenAt, list.judgedBy.forFolder(line.candidate.label), viewer),
+  )}</tbody>
 </table>
 <p class="flash warn">${viewer.t('The files will be erased from the seedbox for good. This cannot be undone.')}</p>
 <button type="submit" class="ghost" formaction="${CLEANUP_RECALCULATE}">${viewer.t('Recalculate')}</button>

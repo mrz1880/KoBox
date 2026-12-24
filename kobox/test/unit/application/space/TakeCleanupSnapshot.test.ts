@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { TakeCleanupSnapshot } from '../../../../src/application/space/TakeCleanupSnapshot.js';
 import type { FinishedTorrent } from '../../../../src/domain/space/FinishedTorrent.js';
 import { SeedRule } from '../../../../src/domain/space/SeedRule.js';
+import { SeedRules } from '../../../../src/domain/space/SeedRules.js';
 import { LocalPath } from '../../../../src/domain/sync/LocalPath.js';
 import { SyncTransfer } from '../../../../src/domain/sync/SyncTransfer.js';
 import { InfoHash } from '../../../../src/domain/torrent/InfoHash.js';
@@ -118,6 +119,20 @@ describe('TakeCleanupSnapshot', () => {
     expect(snapshot?.candidates.map((candidate) => candidate.reason)).toEqual(['seeded']);
   });
 
+  it('should_judge_a_torrent_in_a_folder_set_apart_by_the_rule_of_that_folder', async () => {
+    const films = Label.parse('Films');
+    await world.preferences.setFolderSeedRule(alice, { label: films, rule: SeedRule.of({ days: 14 }) });
+    world.torrents.holds(aliceScgi, [
+      seededFilm({ ratio: 0.3, finishedAt: '2026-11-05T08:00:00.000Z', label: films }),
+      seededFilm({ infoHash: InfoHash.parse('B'.repeat(40)), ratio: 0.3, finishedAt: '2026-11-05T08:00:00.000Z' }),
+    ]);
+
+    await world.take.execute(alice, AT);
+
+    const snapshot = await world.snapshots.find(alice);
+    expect(snapshot?.candidates.map((candidate) => candidate.infoHash.value)).toEqual(['A'.repeat(40)]);
+  });
+
   // the page words each line after the rule that judged it, not a later one
   it('should_keep_the_rule_the_list_was_judged_by', async () => {
     await world.preferences.chooseSeedRule(alice, {
@@ -128,7 +143,7 @@ describe('TakeCleanupSnapshot', () => {
 
     await world.take.execute(alice, AT);
 
-    expect((await world.snapshots.find(alice))?.judgedBy).toEqual(SeedRule.of({ days: 14 }));
+    expect((await world.snapshots.find(alice))?.judgedBy).toEqual(SeedRules.of(SeedRule.of({ days: 14 }), []));
   });
 
   it('should_propose_a_download_sync_already_sent_to_the_members_machine', async () => {
@@ -172,7 +187,7 @@ describe('TakeCleanupSnapshot', () => {
   });
 
   it('should_keep_the_previous_snapshot_of_a_member_without_an_rtorrent', async () => {
-    await world.snapshots.replace(alice, [], '2026-11-20 11:00:00', SeedRule.DEFAULT);
+    await world.snapshots.replace(alice, [], '2026-11-20 11:00:00', SeedRules.of(SeedRule.DEFAULT, []));
     await world.instances.delete(alice);
 
     await expect(world.take.execute(alice, AT)).resolves.toEqual({ kind: 'noRtorrent' });

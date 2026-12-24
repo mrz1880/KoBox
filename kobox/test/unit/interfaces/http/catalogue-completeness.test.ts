@@ -32,6 +32,7 @@ import { BlocklistSource } from '../../../../src/domain/tracker/BlocklistSource.
 import { BlocklistUrl } from '../../../../src/domain/tracker/BlocklistUrl.js';
 import { RtorrentPort, ScgiPort } from '../../../../src/domain/user/Port.js';
 import { SeedRule } from '../../../../src/domain/space/SeedRule.js';
+import { SeedRules } from '../../../../src/domain/space/SeedRules.js';
 import { Quota } from '../../../../src/domain/user/Quota.js';
 import { SshPublicKey } from '../../../../src/domain/user/SshPublicKey.js';
 import { Username } from '../../../../src/domain/user/Username.js';
@@ -266,7 +267,7 @@ function keysSentToTheCatalogue(): ReadonlySet<string> {
   }
   spaceCleanupPage(member, { list: undefined, report: undefined });
   spaceCleanupPage(member, {
-    list: { proposal: CleanupProposal.of({ candidates: [], used: Quota.gib(1), allowance: Quota.gib(412) }), takenAt: NOW, judgedBy: SeedRule.DEFAULT },
+    list: { proposal: CleanupProposal.of({ candidates: [], used: Quota.gib(1), allowance: Quota.gib(412) }), takenAt: NOW, judgedBy: SeedRules.of(SeedRule.DEFAULT, []) },
     report: CleanupReport.of({
       deleted: [],
       skipped: SKIP_REASONS.map((reason) => ({ name: 'Kept.Release', reason })),
@@ -277,7 +278,7 @@ function keysSentToTheCatalogue(): ReadonlySet<string> {
   // a list judged by a member's own rule on days alone words a seeded line after it
   for (const judgedBy of [SeedRule.DEFAULT, SeedRule.of({ days: 1 })]) {
     spaceCleanupPage(member, {
-      list: { proposal: cleanupProposal(), takenAt: NOW, judgedBy },
+      list: { proposal: cleanupProposal(), takenAt: NOW, judgedBy: SeedRules.of(judgedBy, []) },
       report: CleanupReport.of({
         deleted: [{ name: 'Old.Release', size: Quota.gib(10) }],
         skipped: [],
@@ -303,7 +304,9 @@ function keysSentToTheCatalogue(): ReadonlySet<string> {
     accessFacts({
       seedRule: {
         box: SeedRule.of({ ratio: 1, days: 1 }),
-        choice: { kind: 'own', rule: SeedRule.of({ days: 14 }) },
+        choice: { kind: 'own', rule: SeedRule.of({ days: 14, atMostDays: 60 }) },
+        folders: [{ label: Label.parse('Films'), rule: SeedRule.of({ days: 30 }) }],
+        memberFolders: [Label.parse('Films'), Label.parse('Divers')],
       },
     }),
   );

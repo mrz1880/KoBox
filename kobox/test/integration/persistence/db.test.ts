@@ -12,6 +12,7 @@ import { SqliteBlocklistRepository } from '../../../src/infrastructure/persisten
 import { BlocklistSource } from '../../../src/domain/tracker/BlocklistSource.js';
 import { CleanupReport } from '../../../src/domain/space/CleanupReport.js';
 import { SeedRule } from '../../../src/domain/space/SeedRule.js';
+import { SeedRules } from '../../../src/domain/space/SeedRules.js';
 import { Username } from '../../../src/domain/user/Username.js';
 import { SqliteCleanupReportRepository } from '../../../src/infrastructure/persistence/SqliteCleanupReportRepository.js';
 import { SqliteCleanupSnapshotRepository } from '../../../src/infrastructure/persistence/SqliteCleanupSnapshotRepository.js';
@@ -150,7 +151,7 @@ describe('KoboxDatabase', () => {
     const alice = Username.parse('alice');
     const snapshots = new SqliteCleanupSnapshotRepository(db);
     const before = await snapshots.find(alice);
-    await snapshots.replace(alice, [], '2026-11-02T09:00:00.000Z', SeedRule.DEFAULT);
+    await snapshots.replace(alice, [], '2026-11-02T09:00:00.000Z', SeedRules.of(SeedRule.DEFAULT, []));
     const after = await snapshots.find(alice);
     const rule = await new SqliteSeedRuleRepository(db).get();
     const reports = db.raw.prepare('SELECT username FROM cleanup_reports').all();
@@ -161,7 +162,7 @@ describe('KoboxDatabase', () => {
     expect(after).toEqual({
       candidates: [],
       takenAt: '2026-11-02T09:00:00.000Z',
-      judgedBy: SeedRule.DEFAULT,
+      judgedBy: SeedRules.of(SeedRule.DEFAULT, []),
     });
     expect(reports).toEqual([]);
   });
@@ -303,9 +304,9 @@ describe('KoboxDatabase', () => {
     const bob = await snapshots.find(Username.parse('bob'));
     db.close();
 
-    expect(alice?.judgedBy).toEqual(SeedRule.of({ days: 14 }));
+    expect(alice?.judgedBy).toEqual(SeedRules.of(SeedRule.of({ days: 14 }), []));
     expect(alice?.candidates).toHaveLength(1);
-    expect(bob?.judgedBy).toEqual(SeedRule.of({ ratio: 1.5, days: 10 }));
+    expect(bob?.judgedBy).toEqual(SeedRules.of(SeedRule.of({ ratio: 1.5, days: 10 }), []));
   });
 
   it('should_word_a_list_from_before_judged_rules_after_the_default_when_no_admin_set_one', async () => {
@@ -319,7 +320,7 @@ describe('KoboxDatabase', () => {
     const alice = await new SqliteCleanupSnapshotRepository(db).find(Username.parse('alice'));
     db.close();
 
-    expect(alice?.judgedBy).toEqual(SeedRule.DEFAULT);
+    expect(alice?.judgedBy).toEqual(SeedRules.of(SeedRule.DEFAULT, []));
   });
 
   it('should_keep_the_identity_a_box_recorded_for_a_member_machine_under_its_new_name', () => {

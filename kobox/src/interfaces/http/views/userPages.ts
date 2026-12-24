@@ -15,6 +15,7 @@ import { AUTOMATIC_CLEANUPS, type AutomaticCleanup } from '../../../domain/space
 import { CLEANUP_TIMINGS, type CleanupTiming } from '../../../domain/space/CleanupTiming.js';
 import { SEED_RULE_LIMITS, type BoxSeedRule } from '../../../domain/space/SeedRule.js';
 import type { SeedRuleChoice } from '../../../domain/space/SeedRuleChoice.js';
+import type { FolderSeedRule } from '../../../domain/space/SeedRules.js';
 import { seedRuleSummary } from './seedRule.js';
 import { html, type RawHtml } from '../html.js';
 import { flash, page, sentence, type Reader, type Viewer } from './layout.js';
@@ -340,7 +341,13 @@ export interface AccessFacts {
   readonly automaticCleanup: AutomaticCleanup;
   readonly cleanupTiming: CleanupTiming;
   // the rule the member's torrents answer to, and the box's they may keep
-  readonly seedRule: { readonly box: BoxSeedRule; readonly choice: SeedRuleChoice };
+  readonly seedRule: {
+    readonly box: BoxSeedRule;
+    readonly choice: SeedRuleChoice;
+    // the folders set apart from the usual rule, and every folder the member named
+    readonly folders: readonly FolderSeedRule[];
+    readonly memberFolders: readonly Label[];
+  };
 }
 
 function twoStepSection(viewer: Viewer, facts: AccessFacts): RawHtml {
@@ -677,9 +684,46 @@ function ownSeedRuleSection(viewer: Viewer, facts: AccessFacts): RawHtml {
   <input id="own-days" name="days" type="number" step="1" min="${String(days.min)}" max="${String(days.max)}" value="${String(shown.days)}">
   <label for="own-ratio">${viewer.t('Minimum ratio, empty for whatever the ratio')}</label>
   <input id="own-ratio" name="ratio" type="number" step="any" min="${String(ratio.min)}" max="${String(ratio.max)}" value="${shown.ratio === undefined ? '' : String(shown.ratio)}">
+  <label for="own-at-most">${viewer.t('Kept at most this many days, ratio reached or not (empty: no limit)')}</label>
+  <input id="own-at-most" name="atMostDays" type="number" step="1" min="${String(days.min)}" max="${String(days.max)}" value="${shown.atMostDays === undefined ? '' : String(shown.atMostDays)}">
   <p class="flash warn">${viewer.t('A low ratio can cost you your account on a private tracker. It is your call.')}</p>
   <button type="submit">${viewer.t('Save my cleanup rule')}</button>
-</form>`;
+</form>
+${folderSeedRulesSection(viewer, facts)}`;
+}
+
+// The folders a member set apart from their usual rule, such as days for
+// what Sonarr and Radarr already imported and a ratio for the rest.
+function folderSeedRulesSection(viewer: Viewer, facts: AccessFacts): RawHtml {
+  const { folders, memberFolders } = facts.seedRule;
+  const { ratio, days } = SEED_RULE_LIMITS;
+  const free = memberFolders.filter((label) => !folders.some((folder) => folder.label.equals(label)));
+  return html`<h3>${viewer.t('Folders with their own rule')}</h3>
+<p class="muted">${viewer.t('A torrent in one of these folders follows the rule of its folder rather than the one above.')}</p>
+${folders.length === 0
+    ? html``
+    : html`<ul class="plain">${folders.map(
+      (folder) => html`<li>${viewer.t('{folder}: {rule}', { folder: folder.label.value, rule: seedRuleSummary(folder.rule, viewer) })}
+  <form class="inline" method="post" action="/access/seed-rule/folders/remove">
+    <input type="hidden" name="_csrf" value="${viewer.csrfToken}">
+    <input type="hidden" name="label" value="${folder.label.value}">
+    <button class="ghost" type="submit">${viewer.t('Back to my rule')}</button>
+  </form></li>`,
+    )}</ul>`}
+${free.length === 0
+    ? html``
+    : html`<form class="card" method="post" action="/access/seed-rule/folders">
+  <input type="hidden" name="_csrf" value="${viewer.csrfToken}">
+  <label for="folder-label">${viewer.t('Folder')}</label>
+  <select id="folder-label" name="label">${free.map((label) => html`<option value="${label.value}">${label.value}</option>`)}</select>
+  <label for="folder-days">${viewer.t('Days since it finished')}</label>
+  <input id="folder-days" name="days" type="number" step="1" min="${String(days.min)}" max="${String(days.max)}" value="30">
+  <label for="folder-ratio">${viewer.t('Minimum ratio, empty for whatever the ratio')}</label>
+  <input id="folder-ratio" name="ratio" type="number" step="any" min="${String(ratio.min)}" max="${String(ratio.max)}" value="">
+  <label for="folder-at-most">${viewer.t('Kept at most this many days, ratio reached or not (empty: no limit)')}</label>
+  <input id="folder-at-most" name="atMostDays" type="number" step="1" min="${String(days.min)}" max="${String(days.max)}" value="">
+  <button type="submit">${viewer.t('Give this folder its own rule')}</button>
+</form>`}`;
 }
 
 export function accessPage(viewer: Viewer, facts: AccessFacts, message?: string): string {

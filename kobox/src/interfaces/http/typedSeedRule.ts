@@ -10,10 +10,12 @@ export function typedSeedRule(raw: {
 export function typedSeedRule(raw: {
   readonly ratio: number | undefined;
   readonly days: number;
+  readonly atMostDays?: number | undefined;
 }): SeedRule | undefined;
 export function typedSeedRule(raw: {
   readonly ratio: number | undefined;
   readonly days: number;
+  readonly atMostDays?: number | undefined;
 }): SeedRule | undefined {
   try {
     return SeedRule.of(raw);

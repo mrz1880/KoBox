@@ -5,8 +5,10 @@ import type { DownloadState } from './DownloadPause.js';
 import type { SpaceEvent } from './events.js';
 import type { CleanupReport, CleanupTrigger } from './CleanupReport.js';
 import type { FinishedTorrent } from './FinishedTorrent.js';
-import type { BoxSeedRule, SeedRule } from './SeedRule.js';
+import type { BoxSeedRule } from './SeedRule.js';
 import type { SeedRuleChoice } from './SeedRuleChoice.js';
+import type { FolderSeedRule, SeedRules } from './SeedRules.js';
+import type { Label } from '../torrent/Label.js';
 import type { InfoHash } from '../torrent/InfoHash.js';
 import type { ScgiPort } from '../user/Port.js';
 import type { Username } from '../user/Username.js';
@@ -44,7 +46,7 @@ export interface SeedRuleRepository {
 export interface CleanupSnapshot {
   readonly candidates: readonly CleanupCandidate[];
   readonly takenAt: string;
-  readonly judgedBy: SeedRule;
+  readonly judgedBy: SeedRules;
 }
 
 // The latest cleanup snapshot of each member: the root worker writes it, the
@@ -54,7 +56,7 @@ export interface CleanupSnapshotRepository {
     username: Username,
     candidates: readonly CleanupCandidate[],
     takenAt: string,
-    judgedBy: SeedRule,
+    judgedBy: SeedRules,
   ): Promise<void>;
   find(username: Username): Promise<CleanupSnapshot | undefined>;
 }
@@ -90,6 +92,12 @@ export interface SpacePreferenceRepository {
   recordWarned(username: Username, warned: boolean): Promise<void>;
   findSeedRule(username: Username): Promise<SeedRuleChoice>;
   chooseSeedRule(username: Username, choice: SeedRuleChoice): Promise<void>;
+  // the folders the member set apart, by folder name
+  findFolderSeedRules(username: Username): Promise<readonly FolderSeedRule[]>;
+  // sets a folder apart, or replaces the rule of one already set apart
+  setFolderSeedRule(username: Username, folder: FolderSeedRule): Promise<void>;
+  // puts a folder back under the usual rule; false when it was not set apart
+  removeFolderSeedRule(username: Username, label: Label): Promise<boolean>;
 }
 
 // What the space guard needs from a member's rTorrent: every download with

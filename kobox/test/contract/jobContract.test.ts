@@ -76,6 +76,8 @@ describe('job contract', () => {
       'set-seed-rule',
       'set-own-seed-rule',
       'reserve-member-ports',
+      'set-folder-seed-rule',
+      'remove-folder-seed-rule',
     ]);
   });
 
@@ -361,6 +363,7 @@ describe('job contract', () => {
   it.each([
     { username: 'alice', rule: { ratio: 1.5, days: 14 } },
     { username: 'alice', rule: { ratio: null, days: 14 } },
+    { username: 'alice', rule: { ratio: 2, days: 1, atMostDays: 60 } },
     { username: 'alice', rule: null },
   ])('should_parse_the_rule_a_member_set_or_their_return_to_the_box_rule_%o', (payload) => {
     expect(parseJob('set-own-seed-rule', payload).payload).toEqual(payload);
@@ -376,6 +379,27 @@ describe('job contract', () => {
     { username: '../root', rule: null },
   ])('should_refuse_a_members_rule_out_of_bounds_%o', (payload) => {
     expect(() => parseJob('set-own-seed-rule', payload)).toThrow();
+  });
+
+  it.each([
+    { username: 'alice', label: 'films', rule: { ratio: null, days: 30 } },
+    { username: 'alice', label: 'Divers', rule: { ratio: 2, days: 1, atMostDays: 60 } },
+  ])('should_parse_a_folder_a_member_set_apart_%o', (payload) => {
+    expect(parseJob('set-folder-seed-rule', payload).payload).toEqual(payload);
+  });
+
+  it.each([
+    { username: 'alice', label: '../etc', rule: { ratio: null, days: 30 } },
+    { username: 'alice', label: 'films', rule: { ratio: null, days: 0 } },
+    { username: 'alice', label: 'films', rule: null },
+  ])('should_refuse_a_folder_set_apart_out_of_bounds_%o', (payload) => {
+    expect(() => parseJob('set-folder-seed-rule', payload)).toThrow();
+  });
+
+  it('should_parse_a_folder_put_back_under_the_usual_rule', () => {
+    const payload = { username: 'alice', label: 'films' };
+
+    expect(parseJob('remove-folder-seed-rule', payload).payload).toEqual(payload);
   });
 
   it('should_parse_a_torrent_event_with_optional_paths', () => {

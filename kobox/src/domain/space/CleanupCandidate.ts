@@ -1,6 +1,8 @@
 import type { FinishedTorrent } from './FinishedTorrent.js';
-import { wholeDaysSeeded, type SeedRule } from './SeedRule.js';
+import { wholeDaysSeeded } from './SeedRule.js';
+import type { SeedRules } from './SeedRules.js';
 import type { InfoHash } from '../torrent/InfoHash.js';
+import type { Label } from '../torrent/Label.js';
 import type { Quota } from '../user/Quota.js';
 
 // Why a torrent may go: it gave back enough, or KoBox sync already put a copy
@@ -19,6 +21,7 @@ export class CleanupCandidate {
   readonly ratio: number;
   readonly finishedAt: string;
   readonly path: string;
+  readonly label: Label | undefined;
   readonly reason: CleanupReason;
 
   private constructor(torrent: CompleteTorrent, reason: CleanupReason) {
@@ -28,6 +31,7 @@ export class CleanupCandidate {
     this.ratio = torrent.ratio;
     this.finishedAt = torrent.finishedAt;
     this.path = torrent.path;
+    this.label = torrent.label;
     this.reason = reason;
   }
 
@@ -51,7 +55,8 @@ export class CleanupCandidate {
   static judge(
     torrent: FinishedTorrent,
     context: {
-      readonly rule: SeedRule;
+      // a single rule judges a torrent the same way, whatever its folder
+      readonly rule: Pick<SeedRules, 'isMetBy'>;
       readonly sentPaths: ReadonlySet<string>;
       readonly unsettledPaths: ReadonlySet<string>;
       readonly now: string;
