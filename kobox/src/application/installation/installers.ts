@@ -1,3 +1,4 @@
+import { rtorrentBuildAt } from '../../domain/torrent/RtorrentBuild.js';
 import {
   MEMBERS_GROUP,
   PHP_FPM,
@@ -113,6 +114,9 @@ export interface InstallSettings {
   // unset = the component honestly skips and the admin screen says so
   readonly speedtestUrl?: string;
   readonly speedtestSha256?: string;
+  // KoBox's own build (kobox/tools/rtorrent/build.sh), not Debian's 0.9.8
+  readonly rtorrentUrl?: string;
+  readonly rtorrentSha256?: string;
   readonly quotaFs?: string;
   // env-driven: KOBOX_LE_DOMAIN/KOBOX_LE_EMAIL (+ KOBOX_ACME_URL for the
   // pebble fixture); unset = honest skip, snakeoil stays
@@ -454,22 +458,37 @@ class NginxInstaller implements ComponentInstaller {
   }
 }
 
+const RTORRENT_ARCHIVE = '/var/tmp/kobox/rtorrent.tar.gz';
+
 class RtorrentInstaller implements ComponentInstaller {
   readonly name = 'rtorrent';
 
   constructor(private readonly ctx: InstallerContext) {}
 
   async install(): Promise<InstallOutcome> {
-    // Debian ships rtorrent 0.9.8 (bookworm and trixie alike): prod parity
-    // without building from source
-    // (Annexe B #95: pinned packaging over fragile compilation)
+    const { packages, host, artifacts, install } = this.ctx;
+    // Debian's rtorrent 0.9.8 stays: it brings the libraries the pinned build
+    // links against, and a release rolled back to its config still finds it.
     //
     // rsync and sshpass ride along: they are what carries a finished download to
     // the member's own machine. sshpass is only ever used with -e, so the
     // password travels through the environment and never through an argv where
     // every other member of the box could read it out of `ps`.
-    await this.ctx.packages.ensureInstalled(['rtorrent', 'rsync', 'sshpass']);
-    return installed(await this.ctx.packages.installedVersion('rtorrent'));
+    await packages.ensureInstalled(['rtorrent', 'rsync', 'sshpass']);
+    if (install.rtorrentUrl === undefined || install.rtorrentSha256 === undefined) {
+      return installed(await packages.installedVersion('rtorrent'));
+    }
+    // Debian's 0.9.8 is refused by trackers for its known flaws: members run
+    // KoBox's own build, compiled once in CI (Annexe B #95: never on the box).
+    // Placing it restarts nobody: a member moves to it when its config, written
+    // for it, is rendered again (render-rtorrent-configs).
+    const build = rtorrentBuildAt(install.rtorrentSha256);
+    // replaceTree swaps a whole tree in: a directory there is a complete build
+    if (!(await host.pathExists(build.directory))) {
+      await artifacts.fetchVerified(install.rtorrentUrl, install.rtorrentSha256, RTORRENT_ARCHIVE);
+      await host.replaceTree(build.directory, RTORRENT_ARCHIVE, 'files-at-the-top', []);
+    }
+    return installed(install.rtorrentSha256.slice(0, 12));
   }
 
   async uninstall(): Promise<void> {

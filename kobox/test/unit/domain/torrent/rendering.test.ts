@@ -28,7 +28,10 @@ function expectGolden(name: string, actual: string): void {
 }
 
 const templates = loadRtorrentTemplates();
-const settings = { koboxBin: '/usr/local/bin/kobox' };
+const settings = {
+  koboxBin: '/usr/local/bin/kobox',
+  rtorrentBinary: '/usr/local/lib/kobox-rtorrent/abc/bin/rtorrent',
+};
 
 function aliceInstance(): TorrentInstance {
   const { instance } = TorrentInstance.provision({
@@ -82,6 +85,29 @@ describe('renderHomeFiles', () => {
     expect(second).toEqual(first);
   });
 
+  // rTorrent 0.16 refuses to start on a command it no longer knows: each of
+  // these stopped the member's daemon when tried against the 0.16.31 build
+  it.each([
+    'schedule2',
+    'execute2',
+    'network.port_range',
+    'network.port_random',
+    'encoding.add',
+    'log.add_output = "notice"',
+  ])('should_render_no_command_rtorrent_016_dropped_(%s)', (dropped) => {
+    for (const file of renderHomeFiles(aliceInstance(), templates, settings)) {
+      expect(file.content, file.path).not.toContain(dropped);
+    }
+  });
+
+  // the config is written for the pinned build: the unit must start that one,
+  // not whatever rtorrent Debian put on the PATH
+  it('should_start_the_pinned_rtorrent_build', () => {
+    expect(renderUnit(aliceInstance(), templates, settings)).toContain(
+      'ExecStart=/usr/local/lib/kobox-rtorrent/abc/bin/rtorrent -n -o import=/home/alice/.rtorrent.rc',
+    );
+  });
+
   it('should_match_the_golden_rtorrent_rc', () => {
     const files = renderHomeFiles(aliceInstance(), templates, settings);
     expectGolden('rtorrent.rc.golden', files[0]?.content ?? '');
@@ -106,6 +132,6 @@ describe('renderHomeFiles', () => {
 
 describe('renderUnit', () => {
   it('should_match_the_golden_systemd_unit', () => {
-    expectGolden('rtorrent-user.service.golden', renderUnit(aliceInstance(), templates));
+    expectGolden('rtorrent-user.service.golden', renderUnit(aliceInstance(), templates, settings));
   });
 });

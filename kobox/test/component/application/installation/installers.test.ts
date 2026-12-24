@@ -111,6 +111,7 @@ function buildWorld(overrides?: {
     sso?: { url: string; sha256: string };
   };
   speedtestPin?: 'none';
+  rtorrentPin?: 'none';
   autoUpdates?: 'on' | 'off';
   letsencrypt?: { domain: string; email: string; acmeUrl?: string };
 }): World {
@@ -179,6 +180,10 @@ function buildWorld(overrides?: {
       ...(overrides?.speedtestPin !== 'none' && {
         speedtestUrl: 'https://releases.example.net/librespeed-cli',
         speedtestSha256: 'c'.repeat(64),
+      }),
+      ...(overrides?.rtorrentPin !== 'none' && {
+        rtorrentUrl: 'https://releases.example.net/rtorrent-0.16.31-trixie-amd64.tar.gz',
+        rtorrentSha256: 'f'.repeat(64),
       }),
       ...(overrides?.quotaFs !== undefined && { quotaFs: overrides.quotaFs }),
       ...(overrides?.letsencrypt !== undefined && { letsencrypt: overrides.letsencrypt }),
@@ -1529,9 +1534,41 @@ describe('nginx installer: reloads and uninstall', () => {
 
 describe('rtorrent installer', () => {
   it('should_install_rtorrent_with_the_tools_that_carry_downloads_home', async () => {
+    const unpinned = buildWorld({ rtorrentPin: 'none' });
+
+    const outcome = await installer(unpinned, 'rtorrent').install();
+
+    expect(unpinned.packages.installed).toEqual(['rtorrent', 'rsync', 'sshpass']);
+    expect(outcome).toEqual({ state: 'installed', version: '1.0-1' });
+  });
+
+  // members run the pinned build; Debian's stays installed, so a release
+  // rolled back to the old config still has a binary that reads it
+  it('should_vendor_the_pinned_build_in_a_directory_of_its_own', async () => {
     const outcome = await installer(world, 'rtorrent').install();
 
-    expect(world.packages.installed).toEqual(['rtorrent', 'rsync', 'sshpass']);
+    expect(world.host.replacedTrees.map(({ archive, dir }) => [archive, dir])).toEqual([
+      ['/var/tmp/kobox/rtorrent.tar.gz', `/usr/local/lib/kobox-rtorrent/${'f'.repeat(64)}`],
+    ]);
+    expect(world.packages.installed).toContain('rtorrent');
+    expect(outcome).toEqual({ state: 'installed', version: 'ffffffffffff' });
+  });
+
+  it('should_not_refetch_a_build_already_in_place', async () => {
+    await installer(world, 'rtorrent').install();
+    const fetchedOnce = world.host.fetched.length;
+
+    await installer(world, 'rtorrent').install();
+
+    expect(world.host.fetched).toHaveLength(fetchedOnce);
+  });
+
+  it('should_install_debian_s_rtorrent_alone_when_none_is_pinned', async () => {
+    const unpinned = buildWorld({ rtorrentPin: 'none' });
+
+    const outcome = await installer(unpinned, 'rtorrent').install();
+
+    expect(unpinned.host.replacedTrees).toEqual([]);
     expect(outcome).toEqual({ state: 'installed', version: '1.0-1' });
   });
 

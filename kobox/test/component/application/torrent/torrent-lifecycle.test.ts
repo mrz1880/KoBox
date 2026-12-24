@@ -10,6 +10,7 @@ import { DeprovisionRtorrentInstance } from '../../../../src/application/torrent
 import { HandleTorrentEvent } from '../../../../src/application/torrent/HandleTorrentEvent.js';
 import { ProvisionRtorrentInstance } from '../../../../src/application/torrent/ProvisionRtorrentInstance.js';
 import { RenderRtorrentConfig } from '../../../../src/application/torrent/RenderRtorrentConfig.js';
+import { RenderEveryRtorrentConfig } from '../../../../src/application/torrent/RenderEveryRtorrentConfig.js';
 import { SetAllowPublicTracker } from '../../../../src/application/torrent/SetAllowPublicTracker.js';
 import { SetSyncDisabled } from '../../../../src/application/torrent/SetSyncDisabled.js';
 import { TorrentInstanceNotFoundError } from '../../../../src/application/torrent/errors.js';
@@ -99,7 +100,7 @@ function makeContext(): Context {
   const outbox = new InMemoryMailOutbox();
   const recycler = new FakeContentRecycler();
   const templates = loadRtorrentTemplates();
-  const settings = { koboxBin: '/usr/local/bin/kobox' };
+  const settings = { koboxBin: '/usr/local/bin/kobox', rtorrentBinary: '/usr/bin/rtorrent' };
   const render = new RenderRtorrentConfig({ instances, config, watchDirs, fileIndex, services, templates, settings });
   return {
     users,
@@ -188,6 +189,89 @@ describe('ProvisionRtorrentInstance', () => {
     await expect(c.provision.execute({ username: Username.parse('ghost') })).rejects.toThrow(
       UserNotFoundError,
     );
+  });
+});
+
+describe('RenderRtorrentConfig for a new rTorrent build', () => {
+  // a new pinned build leaves the config as it was: rTorrent would go on
+  // running the old binary until something else restarted it
+  it('should_restart_a_running_rtorrent_once_its_unit_starts_another_build', async () => {
+    await c.provision.execute({ username: alice });
+    const nextBuild = new RenderRtorrentConfig({
+      instances: c.instances,
+      config: c.config,
+      watchDirs: c.watchDirs,
+      fileIndex: c.fileIndex,
+      services: c.services,
+      templates: loadRtorrentTemplates(),
+      settings: { koboxBin: '/usr/local/bin/kobox', rtorrentBinary: '/usr/local/lib/kobox-rtorrent/next/bin/rtorrent' },
+    });
+
+    const report = await nextBuild.execute({ username: alice });
+
+    expect(report.restarted).toBe(true);
+    expect(c.services.restartsFor(alice)).toBe(1);
+    expect(c.services.unitContentFor(alice)).toContain('ExecStart=/usr/local/lib/kobox-rtorrent/next/bin/rtorrent');
+  });
+});
+
+describe('RenderEveryRtorrentConfig', () => {
+  const bob = Username.parse('bob');
+
+  async function withBob(): Promise<void> {
+    await c.users.save(aUser().withUsername('bob').withEmail('bob@example.org').withScgiPort(51102).withRtorrentPort(45002).build());
+  }
+
+  // kobox install placed a new build: every member moves to it with the
+  // config written for it, in one restart each
+  it('should_render_every_member_s_rtorrent_for_the_build_now_pinned', async () => {
+    await withBob();
+    await c.provision.execute({ username: alice });
+    await c.provision.execute({ username: bob });
+    const nextBuild = new RenderRtorrentConfig({
+      instances: c.instances,
+      config: c.config,
+      watchDirs: c.watchDirs,
+      fileIndex: c.fileIndex,
+      services: c.services,
+      templates: loadRtorrentTemplates(),
+      settings: { koboxBin: '/usr/local/bin/kobox', rtorrentBinary: '/usr/local/lib/kobox-rtorrent/next/bin/rtorrent' },
+    });
+
+    await new RenderEveryRtorrentConfig({ users: c.users, instances: c.instances, render: nextBuild }).execute();
+
+    for (const member of [alice, bob]) {
+      expect(c.services.unitContentFor(member)).toContain('/usr/local/lib/kobox-rtorrent/next/bin/rtorrent');
+    }
+  });
+
+  it('should_leave_out_a_member_with_no_rtorrent', async () => {
+    await withBob();
+    await c.provision.execute({ username: alice });
+
+    await new RenderEveryRtorrentConfig({ users: c.users, instances: c.instances, render: c.render }).execute();
+
+    expect(c.services.unitContentFor(bob)).toBeUndefined();
+  });
+
+  // one member's broken home must not keep the others on a build they can
+  // no longer be restarted with
+  it('should_render_the_others_when_one_member_fails_then_name_that_member', async () => {
+    await withBob();
+    await c.provision.execute({ username: alice });
+    await c.provision.execute({ username: bob });
+    const rendered: string[] = [];
+    const render = {
+      execute: ({ username }: { username: Username }) =>
+        username.equals(alice)
+          ? Promise.reject(new Error('disk full'))
+          : (rendered.push(username.value), Promise.resolve({ changedFiles: [], restarted: false })),
+    };
+
+    await expect(
+      new RenderEveryRtorrentConfig({ users: c.users, instances: c.instances, render }).execute(),
+    ).rejects.toThrow('alice: disk full');
+    expect(rendered).toEqual(['bob']);
   });
 });
 

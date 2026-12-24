@@ -83,5 +83,21 @@ describe('the week\'s plan for every pinned component', () => {
       { component: 'nextcloud', from: '35.0.5', nextMajor: '36.0.0' },
     ]);
   });
-});
 
+  // KoBox builds the rTorrent it pins: a newer upstream release is an issue
+  // saying what to build, never a pull request pinning upstream's source
+  it('should_flag_a_newer_rtorrent_for_kobox_to_build', async () => {
+    const pins = JSON.stringify({
+      rtorrent: {
+        url: 'https://github.com/mrz1880/KoBox/releases/download/rtorrent-v0.16.31/rtorrent-0.16.31-trixie-amd64.tar.gz',
+        sha256: 'a'.repeat(64),
+      },
+    });
+    const upstream = {
+      versions: () => Promise.resolve(['v0.16.32', 'v0.16.31']),
+      release: () => Promise.reject(new Error('an rTorrent release is built, not fetched')),
+    };
+
+    expect(await planPins(pins, upstream)).toEqual([{ component: 'rtorrent', from: '0.16.31', toBuild: '0.16.32' }]);
+  });
+});

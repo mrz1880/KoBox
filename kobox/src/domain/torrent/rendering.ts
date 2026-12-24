@@ -23,6 +23,8 @@ export interface RtorrentTemplates {
 
 export interface RenderSettings {
   readonly koboxBin: string;
+  // the rTorrent the config is written for (see RtorrentBuild)
+  readonly rtorrentBinary: string;
 }
 
 const PLACEHOLDER = /\{\{(\w+)\}\}/g;
@@ -71,7 +73,7 @@ function renderRtorrentRc(instance: TorrentInstance, templates: RtorrentTemplate
     .map(
       (hook) =>
         `method.set_key = ${hook.rcEventKey}, kobox_${hook.type}, ` +
-        `"execute2={sh,${home}/${hook.shimFilename},${hook.rtorrentArgs.join(',')}}"`,
+        `"execute={sh,${home}/${hook.shimFilename},${hook.rtorrentArgs.join(',')}}"`,
     )
     .join('\n');
   return renderTemplate(templates.rtorrentRc, {
@@ -88,7 +90,7 @@ function watchSchedule(dir: WatchDir, index: number, home: string): string {
   const label = dir.label?.value ?? '';
   const comment = label === '' ? '# Watching watch/' : `# Watching watch/${label}/`;
   const schedule =
-    `schedule2 = watch_directory_${String(index)},5,5,` +
+    `schedule = watch_directory_${String(index)},5,5,` +
     `"load.normal=${dir.watchPath(home)}/*.torrent,` +
     `d.directory.set=${dir.completePath(home)}/,` +
     `d.custom1.set=${label},` +
@@ -156,10 +158,15 @@ export function renderHomeFiles(
   ];
 }
 
-export function renderUnit(instance: TorrentInstance, templates: RtorrentTemplates): string {
+export function renderUnit(
+  instance: TorrentInstance,
+  templates: RtorrentTemplates,
+  settings: RenderSettings,
+): string {
   return renderTemplate(templates.systemdUnit, {
     managed_header: managedHeader('#', 'unit'),
     username: instance.username.value,
     home: homeOf(instance.username),
+    rtorrent_binary: settings.rtorrentBinary,
   });
 }

@@ -125,7 +125,7 @@ describe('renderUserBlocklistDropin', () => {
     expect(file.content).toContain(
       'ipv4_filter.load = /home/alice/blocklist/blocklist_rtorrent.txt, unwanted',
     );
-    expect(file.content).toContain('schedule2 = load_filter,0,24:00:00');
+    expect(file.content).toContain('schedule = load_filter,0,24:00:00');
     expectGolden('80-blocklist.rc.golden', file.content);
   });
 
@@ -245,7 +245,7 @@ describe('tracker rendering boundaries', () => {
       'print = "IPv4 filter list size data:",(to_kb,(ipv4_filter.size_data))," kb."',
     );
     expect(file.content.split('\n')).toContain(
-      'schedule2 = load_filter,0,24:00:00,"ipv4_filter.load = /home/alice/blocklist/blocklist_rtorrent.txt, unwanted"',
+      'schedule = load_filter,0,24:00:00,"ipv4_filter.load = /home/alice/blocklist/blocklist_rtorrent.txt, unwanted"',
     );
   });
 

@@ -232,8 +232,9 @@ describe('SystemdServiceControlAdapter unit provisioning', () => {
     const runner = new RecordingRunner();
     const adapter = new SystemdServiceControlAdapter(runner, etc);
 
-    await adapter.installUserService(alice, '[Unit]\nv1\n');
+    const changed = await adapter.installUserService(alice, '[Unit]\nv1\n');
 
+    expect(changed).toBe(true);
     expect(readFileSync(join(etc, 'rtorrent-alice.service'), 'utf8')).toBe('[Unit]\nv1\n');
     expect(runner.lines()).toEqual([
       'systemctl daemon-reload',
@@ -247,8 +248,9 @@ describe('SystemdServiceControlAdapter unit provisioning', () => {
     await adapter.installUserService(alice, '[Unit]\nv1\n');
     runner.calls.length = 0;
 
-    await adapter.installUserService(alice, '[Unit]\nv1\n');
+    const changed = await adapter.installUserService(alice, '[Unit]\nv1\n');
 
+    expect(changed).toBe(false);
     expect(runner.calls).toEqual([]);
   });
 

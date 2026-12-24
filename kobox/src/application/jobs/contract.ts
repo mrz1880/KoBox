@@ -86,6 +86,7 @@ export const JOB_TYPES = [
   'reserve-member-ports',
   'set-folder-seed-rule',
   'remove-folder-seed-rule',
+  'render-rtorrent-configs',
 ] as const;
 
 export type JobType = (typeof JOB_TYPES)[number];
@@ -324,6 +325,8 @@ export const jobPayloadSchemas = {
   'render-nfs-exports': z.strictObject({}),
   // the kernel's reserved ports, re-rendered from the ports ledger
   'reserve-member-ports': z.strictObject({}),
+  // every member's rTorrent rendered again, for the build this release pins
+  'render-rtorrent-configs': z.strictObject({}),
   // the torrents a member checked: the worker judges each one again before
   // deleting it, so the list is a wish, not an order
   'clean-up-space': z.strictObject({

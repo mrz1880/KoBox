@@ -188,6 +188,9 @@ export class JobWorker {
       case 'render-rtorrent-config':
         await this.deps.torrents.render.execute({ username: Username.parse(job.payload.username) });
         return job;
+      case 'render-rtorrent-configs':
+        await this.deps.torrents.renderEvery.execute();
+        return job;
       case 'add-watch-dir': {
         const report = await this.deps.torrents.addWatchDir.execute({
           username: Username.parse(job.payload.username),

@@ -20,9 +20,10 @@ export class FakeServiceControl implements ServiceControlPort {
     return Promise.resolve(this.running.has(username.value));
   }
 
-  installUserService(username: Username, unitContent: string): Promise<void> {
+  installUserService(username: Username, unitContent: string): Promise<boolean> {
+    const changed = this.units.get(username.value) !== unitContent;
     this.units.set(username.value, unitContent);
-    return Promise.resolve();
+    return Promise.resolve(changed);
   }
 
   removeUserService(username: Username): Promise<void> {

@@ -78,6 +78,7 @@ describe('job contract', () => {
       'reserve-member-ports',
       'set-folder-seed-rule',
       'remove-folder-seed-rule',
+      'render-rtorrent-configs',
     ]);
   });
 

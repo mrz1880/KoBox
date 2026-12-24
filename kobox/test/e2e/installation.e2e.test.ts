@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import { execFile, execFileSync, type ExecFileSyncOptions } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { parsePinsFile } from '../../src/interfaces/artifactPins.js';
 import { Resolver } from 'node:dns/promises';
 import { createServer as createHttpsServer, type Server } from 'node:https';
 import { tmpdir } from 'node:os';
@@ -203,6 +204,8 @@ function ruTorrentPins(archive: string, sha256: string): string {
     path,
     JSON.stringify({
       rutorrent: { url: `https://${ARTIFACT_HOST}:${String(ARTIFACT_PORT)}/${archive}`, sha256 },
+      // the build members run, as every other suite gets it
+      rtorrent: parsePinsFile(readFileSync('test/fixtures/pins-e2e.json', 'utf8')).rtorrent,
     }),
   );
   return path;

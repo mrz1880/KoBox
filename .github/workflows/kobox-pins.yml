@@ -56,6 +56,14 @@ jobs:
               fi
               continue
             fi
+            build=$(jq -r '.toBuild // empty' <<<"$change")
+            if [ -n "$build" ]; then
+              title="pins: rTorrent $build is out (pinned: $from)"
+              if [ -z "$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[].number')" ]; then
+                gh issue create --title "$title" --body "KoBox builds the rTorrent it installs. Add the sha256 of upstream's \`libtorrent-$build.tar.gz\` and \`rtorrent-$build.tar.gz\` to \`kobox/tools/rtorrent/build.sh\`, push the tag \`rtorrent-v$build\` (workflow rtorrent-build), check its config against the new release, then pin the asset's sha256 as \`rtorrent\` in \`kobox/pins.json\`."
+              fi
+              continue
+            fi
             to=$(jq -r .to <<<"$change")
             branch="pins/$component-$to"
             if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then

@@ -58,7 +58,7 @@ export class ProvisionRtorrentInstance {
 
     await watchDirs.ensureLayout(instance.username, instance.watchDirs);
     const changedFiles = await config.apply(renderHomeFiles(instance, templates, settings));
-    await services.installUserService(instance.username, renderUnit(instance, templates));
+    await services.installUserService(instance.username, renderUnit(instance, templates, settings));
     if (!user.status.isSuspended()) {
       await services.startUserService(instance.username);
     }

@@ -13,7 +13,7 @@ Type=simple
 User=alice
 WorkingDirectory=/home/alice
 Environment=HOME=/home/alice
-ExecStart=/usr/bin/rtorrent -n -o import=/home/alice/.rtorrent.rc
+ExecStart=/usr/local/lib/kobox-rtorrent/abc/bin/rtorrent -n -o import=/home/alice/.rtorrent.rc
 Restart=on-failure
 RestartSec=5
 UMask=0027

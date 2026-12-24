@@ -295,6 +295,7 @@ export function followUpsOf(completed: CompletedJob): readonly FollowUp[] {
     case 'set-own-seed-rule':
     case 'set-folder-seed-rule':
     case 'remove-folder-seed-rule':
+    case 'render-rtorrent-configs':
       return NOTHING;
   }
   // every job type is listed above: one added to the contract does not compile

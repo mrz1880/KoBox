@@ -104,6 +104,8 @@ export class FakeInstallHost implements ManagedFilesPort, InstallHostPort, Artif
     keep: readonly string[],
   ): Promise<void> {
     this.replacedTrees.push({ dir, archive, keep });
+    // as on a real host: the new tree now stands at dir
+    this.dirs.set(dir, this.dirs.get(dir) ?? '0755');
     this.journal.push(`replace ${dir} keeping ${keep.join(',')}`);
     return Promise.resolve();
   }

@@ -103,7 +103,8 @@ export interface ServiceControlPort {
   stopUserService(username: Username): Promise<void>;
   startUserService(username: Username): Promise<void>;
   isUserServiceRunning(username: Username): Promise<boolean>;
-  installUserService(username: Username, unitContent: string): Promise<void>;
+  // true when the unit changed: systemd then runs the new one at the next start
+  installUserService(username: Username, unitContent: string): Promise<boolean>;
   removeUserService(username: Username): Promise<void>;
   restartUserService(username: Username): Promise<void>;
 }

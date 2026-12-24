@@ -206,6 +206,7 @@ import {
 } from './useCases.js';
 import type { SecuritySettings } from '../application/security/settings.js';
 import { forgetting, mergeKoboxEnv, parseEnvFile } from './envSnapshot.js';
+import { rtorrentBinaryFor } from '../domain/torrent/RtorrentBuild.js';
 import {
   artifactPinsFrom,
   parsePinsFile,
@@ -976,7 +977,10 @@ export function buildContainer(name: string): Container {
     scripts: new UserScriptRunnerAdapter(runner),
     announcers: new EnqueueAnnouncerSink(queue),
     templates: loadRtorrentTemplates(),
-    settings: { koboxBin: process.env.KOBOX_BIN ?? DEFAULT_KOBOX_BIN },
+    settings: {
+      koboxBin: process.env.KOBOX_BIN ?? DEFAULT_KOBOX_BIN,
+      rtorrentBinary: rtorrentBinaryFor(boxPins().pins.rtorrentSha256),
+    },
     nginx: networkServices,
     rutorrentProfiles: new RutorrentProfileAdapter(runner),
     rutorrentPools: new PhpFpmRutorrentPools(runner, new RtorrentConfigAdapter(runner)),

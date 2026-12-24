@@ -12,6 +12,7 @@ const PINS_FILE = JSON.stringify({
   speedtest: { url: 'https://example.net/librespeed.tar.gz', sha256: 'c'.repeat(64) },
   nextcloud: { url: 'https://example.net/nextcloud.tar.bz2', sha256: 'd'.repeat(64) },
   nextcloudSso: { url: 'https://example.net/user_saml.tar.gz', sha256: 'e'.repeat(64) },
+  rtorrent: { url: 'https://example.net/rtorrent.tar.gz', sha256: 'f'.repeat(64) },
 });
 
 describe('the pinned releases a box installs', () => {
@@ -32,6 +33,8 @@ describe('the pinned releases a box installs', () => {
       nextcloudAdminPassword: 'chosen-by-the-operator',
       nextcloudSsoUrl: 'https://example.net/user_saml.tar.gz',
       nextcloudSsoSha256: 'e'.repeat(64),
+      rtorrentUrl: 'https://example.net/rtorrent.tar.gz',
+      rtorrentSha256: 'f'.repeat(64),
     });
   });
 
@@ -69,7 +72,16 @@ describe('the pinned releases a box installs', () => {
   it('should_pin_every_component_in_the_file_kobox_ships', () => {
     const shipped = parsePinsFile(readFileSync('pins.json', 'utf8'));
 
-    expect(Object.keys(shipped).sort()).toEqual(['nanomon', 'nextcloud', 'nextcloudSso', 'rutorrent', 'speedtest']);
+    expect(Object.keys(shipped).sort()).toEqual(['nanomon', 'nextcloud', 'nextcloudSso', 'rtorrent', 'rutorrent', 'speedtest']);
+  });
+
+  // the e2e runs members on the build boxes run: its copy of the pin is the
+  // shipped one, never a second answer
+  it('should_give_the_e2e_the_rtorrent_build_kobox_ships', () => {
+    const shipped = parsePinsFile(readFileSync('pins.json', 'utf8'));
+    const e2e = parsePinsFile(readFileSync('test/fixtures/pins-e2e.json', 'utf8'));
+
+    expect(e2e).toEqual({ rtorrent: shipped.rtorrent });
   });
 
   it('should_read_no_pin_and_say_why_when_the_file_is_broken', () => {

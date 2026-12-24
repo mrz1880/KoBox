@@ -13,7 +13,7 @@ Type=simple
 User={{username}}
 WorkingDirectory={{home}}
 Environment=HOME={{home}}
-ExecStart=/usr/bin/rtorrent -n -o import={{home}}/.rtorrent.rc
+ExecStart={{rtorrent_binary}} -n -o import={{home}}/.rtorrent.rc
 Restart=on-failure
 RestartSec=5
 UMask=0027
