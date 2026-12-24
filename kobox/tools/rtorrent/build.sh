@@ -11,7 +11,8 @@
 set -euo pipefail
 
 version="$1"
-out="$2"
+# absolute: the build runs from a temporary directory
+out="$(realpath -m "$2")"
 
 # The upstream tarballs, pinned: a release re-tagged upstream fails the build.
 declare -A SHA256=(
