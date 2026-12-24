@@ -1,0 +1,1 @@
+ALTER TABLE `folder_seed_rules` ADD `feed` text DEFAULT 'byHand' NOT NULL;

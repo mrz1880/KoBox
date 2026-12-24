@@ -1182,7 +1182,12 @@ export function registerUserRoutes(
     z.object({ rule: z.literal('box') }),
     z.object({ rule: z.literal('own'), ...memberRuleFields }),
   ]);
-  const folderSeedRuleSchema = z.object({ label: z.string(), ...memberRuleFields });
+  // an unticked box sends nothing: the member empties the folder by hand
+  const folderSeedRuleSchema = z.object({
+    label: z.string(),
+    ...memberRuleFields,
+    feed: z.literal('importer').optional(),
+  });
   const folderSchema = z.object({ label: z.string() });
 
   // The rule a member typed, or the flash saying which bound it broke. The
@@ -1280,6 +1285,7 @@ export function registerUserRoutes(
         username: session.username.value,
         label: label.value,
         rule: wireRuleOf(typed.rule),
+        ...(parsed.data.feed !== undefined && { feed: parsed.data.feed }),
       }),
     );
     return redirectOnceApplied(reply, deps.awaitJob, job, '/access', viewer.t('Saved. The next hourly pass applies it.'));

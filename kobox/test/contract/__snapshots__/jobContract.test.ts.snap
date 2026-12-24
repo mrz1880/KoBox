@@ -878,6 +878,13 @@ exports[`job contract > should_keep_the_wire_contract_stable 1`] = `
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "additionalProperties": false,
     "properties": {
+      "feed": {
+        "enum": [
+          "byHand",
+          "importer",
+        ],
+        "type": "string",
+      },
       "label": {
         "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
         "type": "string",

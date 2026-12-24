@@ -1,4 +1,4 @@
-import { parseJob, type Job } from '../../application/jobs/contract.js';
+import { parseJob, type Job, type JobPayload } from '../../application/jobs/contract.js';
 import type { Password } from '../../domain/user/Password.js';
 import type { PasswordSealerPort } from '../../domain/user/ports.js';
 
@@ -90,11 +90,7 @@ export const buildJob = {
     return parseJob('set-own-seed-rule', input);
   },
   // a folder a member set apart from their usual rule, with its own
-  setFolderSeedRule(input: {
-    username: string;
-    label: string;
-    rule: { ratio: number | null; days: number; atMostDays?: number };
-  }): Job {
+  setFolderSeedRule(input: JobPayload<'set-folder-seed-rule'>): Job {
     return parseJob('set-folder-seed-rule', input);
   },
   // a folder put back under the member's usual rule

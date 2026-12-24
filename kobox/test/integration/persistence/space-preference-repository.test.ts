@@ -127,6 +127,14 @@ describe('SqliteSpacePreferenceRepository', () => {
       expect(await repo.findFolderSeedRules(bob)).toEqual([]);
     });
 
+    it('should_remember_a_folder_sonarr_or_radarr_feeds', async () => {
+      await repo.setFolderSeedRule(alice, { label: series, rule: SeedRule.of({ days: 30 }), feed: 'importer' });
+
+      expect(await repo.findFolderSeedRules(alice)).toEqual([
+        { label: series, rule: SeedRule.of({ days: 30 }), feed: 'importer' },
+      ]);
+    });
+
     it('should_replace_the_rule_of_a_folder_set_apart_again', async () => {
       await repo.setFolderSeedRule(alice, { label: films, rule: SeedRule.of({ days: 30 }) });
       await repo.setFolderSeedRule(alice, { label: films, rule: SeedRule.of({ ratio: 1, days: 3 }) });

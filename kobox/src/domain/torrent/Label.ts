@@ -6,6 +6,8 @@ export class InvalidLabelError extends DomainError {
   }
 }
 
+const IMPORTED_SUFFIX = '-imported';
+
 export const LABEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
 // A label (rtorrent custom1) becomes a directory segment under the user's
@@ -25,6 +27,18 @@ export class Label {
       throw new InvalidLabelError(raw, 'must match [A-Za-z0-9][A-Za-z0-9._-]{0,63}');
     }
     return new Label(raw);
+  }
+
+  // The label Sonarr or Radarr put on a torrent of this folder once they
+  // imported it: the "post-import category" of their rTorrent client. A plain
+  // string: it may run past the 64 characters a Label allows.
+  get importedName(): string {
+    return `${this.value}${IMPORTED_SUFFIX}`;
+  }
+
+  // Whether this label says Sonarr or Radarr imported a torrent of `folder`.
+  marksImportOf(folder: Label): boolean {
+    return this.value === folder.importedName;
   }
 
   equals(other: Label): boolean {

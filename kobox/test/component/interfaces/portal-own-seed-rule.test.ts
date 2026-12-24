@@ -205,6 +205,21 @@ describe('folders set apart from my rule', () => {
     ]);
   });
 
+  it('should_hand_a_folder_sonarr_or_radarr_feeds_to_the_worker', async () => {
+    await submit(
+      { _csrf: member.csrf, label: 'films', days: '30', ratio: '', atMostDays: '', feed: 'importer' },
+      'en',
+      '/access/seed-rule/folders',
+    );
+
+    expect(world.queue.jobs).toEqual([
+      {
+        type: 'set-folder-seed-rule',
+        payload: { username: 'alice', label: 'films', rule: { ratio: null, days: 30 }, feed: 'importer' },
+      },
+    ]);
+  });
+
   it('should_refuse_a_folder_name_that_could_not_be_a_folder_without_enqueueing', async () => {
     const sent = await submit(
       { _csrf: member.csrf, label: '../etc', days: '30', ratio: '', atMostDays: '' },
@@ -223,6 +238,24 @@ describe('folders set apart from my rule', () => {
 
     expect(body).toContain('films: 30 days');
     expect(body).toContain('action="/access/seed-rule/folders/remove"');
+  });
+
+  it('should_offer_to_wait_for_sonarr_or_radarr_before_deleting_from_a_folder', async () => {
+    const body = await accountOf();
+
+    expect(body).toContain('<input type="checkbox" name="feed" value="importer">');
+  });
+
+  it('should_say_a_folder_waits_for_sonarr_or_radarr_and_which_label_they_set', async () => {
+    await world.spacePreferences.setFolderSeedRule(alice, {
+      label: films,
+      rule: SeedRule.of({ days: 30 }),
+      feed: 'importer',
+    });
+
+    const body = await accountOf();
+
+    expect(body).toContain('films: 30 days, once Sonarr or Radarr has imported it (label films-imported)');
   });
 
   it('should_hand_a_folder_back_to_the_usual_rule_to_the_worker', async () => {

@@ -273,6 +273,10 @@ const FR: Readonly<Record<string, string>> = {
   'A torrent in one of these folders follows the rule of its folder rather than the one above.':
     'Un torrent rangé dans l’un de ces dossiers suit la règle de son dossier plutôt que celle ci-dessus.',
   '{folder}: {rule}': '{folder} : {rule}',
+  '{folder}: {rule}, once Sonarr or Radarr has imported it (label {imported})':
+    '{folder} : {rule}, une fois importé par Sonarr ou Radarr (étiquette {imported})',
+  'Sonarr or Radarr fill this folder: delete nothing they have not imported yet. Set their post-import category to the folder name followed by -imported. One never imported goes after {days} days.':
+    'Sonarr ou Radarr remplissent ce dossier : ne rien supprimer qu’ils n’ont pas encore importé. Règle leur « catégorie après import » sur le nom du dossier suivi de -imported. Un torrent jamais importé part au bout de {days} jours.',
   'Back to my rule': 'Revenir à ma règle',
   'Give this folder its own rule': 'Donner à ce dossier sa propre règle',
   'Finished {days} day ago, the most your rule keeps a torrent ({rule})':
