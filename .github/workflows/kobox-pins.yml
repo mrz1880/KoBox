@@ -1,6 +1,10 @@
 # The weekly release watch: one pull request per component with a newer release
-# upstream, and an issue for a new Nextcloud major. The logic lives in
-# kobox/src/tools (unit-tested); this file only runs it and talks to GitHub.
+# upstream, merged by itself once its CI passed (Nextcloud excepted, whose
+# upgrade moves a database), and an issue for a new Nextcloud major. A new
+# rTorrent is built first (rtorrent-build.yml). The Tuesday window installs
+# what was merged, and goes back by itself if the box does not hold. The logic
+# lives in kobox/src/tools (unit-tested); this file only runs it and talks to
+# GitHub.
 name: kobox-pins
 
 on:
@@ -24,7 +28,10 @@ jobs:
   watch:
     name: look for newer releases
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # each pull request waits for its CI, end to end included, before merging
+    timeout-minutes: 300
+    outputs:
+      rtorrent: ${{ steps.propose.outputs.rtorrent }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -38,6 +45,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - name: Open a pull request or an issue per change
+        id: propose
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -58,10 +66,8 @@ jobs:
             fi
             build=$(jq -r '.toBuild // empty' <<<"$change")
             if [ -n "$build" ]; then
-              title="pins: rTorrent $build is out (pinned: $from)"
-              if [ -z "$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[].number')" ]; then
-                gh issue create --title "$title" --body "KoBox builds the rTorrent it installs. Add the sha256 of upstream's \`libtorrent-$build.tar.gz\` and \`rtorrent-$build.tar.gz\` to \`kobox/tools/rtorrent/build.sh\`, push the tag \`rtorrent-v$build\` (workflow rtorrent-build), check its config against the new release, then pin the asset's sha256 as \`rtorrent\` in \`kobox/pins.json\`."
-              fi
+              # built, pinned and merged by the jobs below
+              echo "rtorrent=$build" >> "$GITHUB_OUTPUT"
               continue
             fi
             to=$(jq -r .to <<<"$change")
@@ -76,7 +82,92 @@ jobs:
             git push --quiet origin "$branch"
             gh pr create --head "$branch" --base main \
               --title "chore(pins): $component $from -> $to" \
-              --body "Upstream published $component $to. The sha256 was computed from the download and checked against the sum upstream publishes, when it publishes one. Once merged, the Tuesday 05:00 window installs it."
-            gh workflow run kobox-ci.yml --ref "$branch"
+              --body "Upstream published $component $to. The sha256 was computed from the download and checked against the sum upstream publishes, when it publishes one. Merged by itself once its CI passes (Nextcloud excepted); the Tuesday 05:00 window then installs it, and goes back if the box does not hold."
+            if [[ "$component" == nextcloud* ]]; then
+              # its upgrade moves a database: a person merges it
+              gh workflow run kobox-ci.yml --ref "$branch"
+            else
+              bash tools/pins/merge-when-green.sh "$branch"
+              git fetch --quiet origin main
+            fi
             git switch --quiet --detach origin/main
           done < "$RUNNER_TEMP/plan.jsonl"
+
+  # A new upstream rTorrent: record its sources' sums on a branch, build it
+  # there, pin the build, and merge like any other version.
+  rtorrent-sources:
+    name: record the sums of rTorrent ${{ needs.watch.outputs.rtorrent }}
+    needs: watch
+    if: needs.watch.outputs.rtorrent != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      branch: ${{ steps.record.outputs.branch }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: record
+        working-directory: .
+        env:
+          VERSION: ${{ needs.watch.outputs.rtorrent }}
+        run: |
+          set -euo pipefail
+          branch="pins/rtorrent-$VERSION"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            echo "$branch already proposed"
+            exit 0
+          fi
+          git config user.name 'kobox-pins'
+          git config user.email 'kobox-pins@users.noreply.github.com'
+          git switch --quiet --create "$branch"
+          bash kobox/tools/rtorrent/add-upstream-sums.sh "$VERSION"
+          git commit --quiet --all --message "chore(rtorrent): record the sums of upstream $VERSION"
+          git push --quiet origin "$branch"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+
+  rtorrent-build:
+    needs: [watch, rtorrent-sources]
+    if: needs.rtorrent-sources.outputs.branch != ''
+    uses: ./.github/workflows/rtorrent-build.yml
+    with:
+      version: ${{ needs.watch.outputs.rtorrent }}
+      ref: ${{ needs.rtorrent-sources.outputs.branch }}
+
+  rtorrent-pin:
+    name: pin rTorrent ${{ needs.watch.outputs.rtorrent }}
+    needs: [watch, rtorrent-sources, rtorrent-build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      BRANCH: ${{ needs.rtorrent-sources.outputs.branch }}
+      VERSION: ${{ needs.watch.outputs.rtorrent }}
+      URL: ${{ needs.rtorrent-build.outputs.url }}
+      SHA256: ${{ needs.rtorrent-build.outputs.sha256 }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.rtorrent-sources.outputs.branch }}
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: kobox/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: kobox/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Pin the build, then merge once the CI passed
+        run: |
+          set -euo pipefail
+          git config user.name 'kobox-pins'
+          git config user.email 'kobox-pins@users.noreply.github.com'
+          from=$(jq -r '.rtorrent.url' pins.json | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+          node dist/tools/watchPins.js set rtorrent "$URL" "$SHA256"
+          git commit --quiet --all --message "chore(pins): rtorrent $from -> $VERSION"
+          git push --quiet origin "$BRANCH"
+          gh pr create --head "$BRANCH" --base main \
+            --title "chore(pins): rtorrent $from -> $VERSION" \
+            --body "Upstream published rTorrent $VERSION. KoBox built it for Debian 13 (release rtorrent-v$VERSION, from the sources recorded in kobox/tools/rtorrent/upstream.sha256). The end-to-end tests run members on it. Merged by itself once its CI passes; the Tuesday 05:00 window then installs it, and goes back if the box does not hold."
+          bash tools/pins/merge-when-green.sh "$BRANCH"
+

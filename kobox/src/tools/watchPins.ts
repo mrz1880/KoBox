@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { parsePinsFile } from '../interfaces/artifactPins.js';
-import { planPins, withPin, type PinnedComponent } from './pinWatch.js';
+import { e2ePinsFrom, planPins, withPin, type PinnedComponent } from './pinWatch.js';
 import { UpstreamReleases } from './upstreamReleases.js';
 
 // The weekly release watch, run by .github/workflows/kobox-pins.yml:
@@ -8,6 +8,7 @@ import { UpstreamReleases } from './upstreamReleases.js';
 //   node dist/tools/watchPins.js set <component> <url> <sha256>
 // Both act on pins.json in the current directory.
 const PINS = 'pins.json';
+const E2E_PINS = 'test/fixtures/pins-e2e.json';
 
 async function main(argv: readonly string[]): Promise<void> {
   const [command, component, url, sha256] = argv;
@@ -23,6 +24,7 @@ async function main(argv: readonly string[]): Promise<void> {
     const updated = withPin(readFileSync(PINS, 'utf8'), component as PinnedComponent, { url, sha256 });
     parsePinsFile(updated);
     writeFileSync(PINS, updated);
+    writeFileSync(E2E_PINS, e2ePinsFrom(updated));
     return;
   }
   throw new Error('usage: watchPins plan | watchPins set <component> <url> <sha256>');

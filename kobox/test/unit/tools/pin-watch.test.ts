@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nextStep, planPins, versionIn, withPin } from '../../../src/tools/pinWatch.js';
+import { e2ePinsFrom, nextStep, planPins, versionIn, withPin } from '../../../src/tools/pinWatch.js';
 
 describe('the version a pinned url names', () => {
   it.each([
@@ -57,6 +57,20 @@ describe('a pins file with one release changed', () => {
     expect(after).toBe(
       `${JSON.stringify({ rutorrent: { url: 'https://a/1', sha256: 'a'.repeat(64) }, nanomon: { url: 'https://b/2', sha256: 'c'.repeat(64) } }, null, 2)}\n`,
     );
+  });
+});
+
+// the e2e runs members on the rTorrent build the box runs, and no other real release
+describe('the pins the e2e runs with', () => {
+  it('should_carry_the_shipped_rtorrent_build_alone', () => {
+    const shipped = JSON.stringify({
+      rutorrent: { url: 'https://example.org/rutorrent-v5.3.29.tar.gz', sha256: 'a'.repeat(64) },
+      rtorrent: { url: 'https://example.org/rtorrent-0.16.32-trixie-amd64.tar.gz', sha256: 'b'.repeat(64) },
+    });
+
+    expect(JSON.parse(e2ePinsFrom(shipped))).toEqual({
+      rtorrent: { url: 'https://example.org/rtorrent-0.16.32-trixie-amd64.tar.gz', sha256: 'b'.repeat(64) },
+    });
   });
 });
 

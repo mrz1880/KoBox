@@ -14,11 +14,9 @@ version="$1"
 # absolute: the build runs from a temporary directory
 out="$(realpath -m "$2")"
 
-# The upstream tarballs, pinned: a release re-tagged upstream fails the build.
-declare -A SHA256=(
-  [libtorrent-0.16.31.tar.gz]=5afb92262207c8e47de64c54960d996c82477b44bd53b91a94fd8002d3b15c79
-  [rtorrent-0.16.31.tar.gz]=77b0f5dbc7a3b34ad1cd8054607f41930604c814696b7ae2dc50486772c565fa
-)
+# The upstream tarballs, pinned in upstream.sha256 (add-upstream-sums.sh): a
+# release re-tagged upstream fails the build.
+sums="$(cd "$(dirname "$0")" && pwd)/upstream.sha256"
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
@@ -30,9 +28,9 @@ work="$(mktemp -d)"
 cd "$work"
 for name in libtorrent rtorrent; do
   file="$name-$version.tar.gz"
-  expected="${SHA256[$file]:?no sha256 pinned for $file}"
+  grep "  $file\$" "$sums" > "$file.sha256" || { echo "no sha256 pinned for $file in $sums" >&2; exit 1; }
   curl -fsSL -o "$file" "https://github.com/rakshasa/rtorrent/releases/download/v$version/$file"
-  echo "$expected  $file" | sha256sum -c --quiet
+  sha256sum -c --quiet "$file.sha256"
   tar xzf "$file"
 done
 

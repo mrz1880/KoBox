@@ -3,13 +3,44 @@
 # which private trackers now refuse for its known flaws; upstream's releases
 # are source only, so the box gets a binary built once here, never on itself.
 #
-# Push a tag `rtorrent-v<version>` (the version must have its upstream sha256
-# in kobox/tools/rtorrent/build.sh), then pin the asset's sha256 in pins.json.
+# The weekly watch (kobox-pins.yml) calls it for each new upstream version,
+# on the branch where it recorded the upstream sums. By hand: record them with
+# kobox/tools/rtorrent/add-upstream-sums.sh, then push a tag
+# `rtorrent-v<version>` and pin the asset's sha256 in pins.json.
 name: rtorrent-build
 
 on:
   push:
     tags: ['rtorrent-v*']
+  # a rebuild by hand, from the Actions tab
+  workflow_dispatch:
+    inputs:
+      version:
+        description: upstream version to build, such as 0.16.32
+        required: true
+        type: string
+      ref:
+        description: the branch whose kobox/tools/rtorrent/upstream.sha256 holds its sums
+        required: true
+        type: string
+        default: main
+  workflow_call:
+    inputs:
+      version:
+        description: upstream version to build, such as 0.16.32
+        required: true
+        type: string
+      ref:
+        description: the branch whose kobox/tools/rtorrent/upstream.sha256 holds its sums
+        required: true
+        type: string
+    outputs:
+      url:
+        description: the published archive
+        value: ${{ jobs.build.outputs.url }}
+      sha256:
+        description: its sha256, to pin
+        value: ${{ jobs.build.outputs.sha256 }}
 
 permissions:
   contents: write
@@ -21,15 +52,33 @@ jobs:
     timeout-minutes: 30
     # the Debian release the box runs: the binary links its curl and OpenSSL
     container: debian:trixie
+    outputs:
+      url: ${{ steps.publish.outputs.url }}
+      sha256: ${{ steps.publish.outputs.sha256 }}
+    env:
+      VERSION: ${{ inputs.version || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
       - name: Build
-        run: bash kobox/tools/rtorrent/build.sh "${GITHUB_REF_NAME#rtorrent-v}" out
+        run: bash kobox/tools/rtorrent/build.sh "${VERSION#rtorrent-v}" out
       - name: Publish the release
+        id: publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -eu
+          version="${VERSION#rtorrent-v}"
+          tag="rtorrent-v$version"
+          asset="rtorrent-$version-trixie-amd64.tar.gz"
           apt-get install -y -qq --no-install-recommends gh >/dev/null
-          gh release create "$GITHUB_REF_NAME" out/*.tar.gz --repo "$GITHUB_REPOSITORY" \
-            --title "$GITHUB_REF_NAME" \
-            --notes "rTorrent ${GITHUB_REF_NAME#rtorrent-v} built for Debian 13 (x86_64) by kobox/tools/rtorrent/build.sh. Pin its sha256 in kobox/pins.json."
+          # a release published already is kept: its asset may be pinned
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$tag" "out/$asset" --repo "$GITHUB_REPOSITORY" \
+              --title "$tag" \
+              --notes "rTorrent $version built for Debian 13 (x86_64) by kobox/tools/rtorrent/build.sh. Pin its sha256 in kobox/pins.json."
+          fi
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --dir published
+          echo "url=https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$asset" >> "$GITHUB_OUTPUT"
+          echo "sha256=$(sha256sum "published/$asset" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"

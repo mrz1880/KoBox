@@ -85,6 +85,14 @@ export function withPin(
   return `${JSON.stringify(parsePinsFile(JSON.stringify({ ...pins, [component]: release })), null, 2)}\n`;
 }
 
+// The pins file the e2e runs with (test/fixtures/pins-e2e.json): the shipped
+// rTorrent build, which its members run, and no other real release. Written
+// from pins.json whenever the watch moves a pin; a unit test compares the two.
+export function e2ePinsFrom(shipped: string): string {
+  const { rtorrent } = parsePinsFile(shipped);
+  return `${JSON.stringify(rtorrent === undefined ? {} : { rtorrent }, null, 2)}\n`;
+}
+
 export interface UpstreamPort {
   versions(component: PinnedComponent): Promise<readonly string[]>;
   release(component: PinnedComponent, version: string): Promise<{ readonly url: string; readonly sha256: string }>;
