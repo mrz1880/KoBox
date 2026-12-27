@@ -206,13 +206,12 @@ Nobody has to look for new versions: every Sunday at 06:00 UTC the workflow
 (`kobox/src/tools`, unit-tested) and opens **one pull request per component**
 with a newer one, its sha256 computed from the download and checked against the
 sum upstream publishes (GitHub's asset digest, Nextcloud's `.sha256`). A new
-rTorrent is built first (see "rTorrent: KoBox's own build"). It then starts
-`kobox-ci` on that branch, since a pull request opened with the workflow token
-triggers no workflow by itself, and merges the pull request once every check
-passed (`kobox/tools/pins/merge-when-green.sh`), then starts `kobox-ci` on
+rTorrent is built first (see "rTorrent: KoBox's own build"). GitHub merges each
+pull request once its required checks passed, and `kobox-ci` then runs on
 `main`, whose newest commit the Tuesday window installs only when green. A pull
-request whose CI fails stays open with a comment. Nextcloud is never merged by
-itself: its upgrade moves a database. Within its major it gets a pull request
+request still open an hour later (red CI, refused merge) gets a comment and
+turns the run red (`kobox/tools/pins/wait-for-merge.sh`). Nextcloud is never
+merged by itself: its upgrade moves a database. Within its major it gets a pull request
 for a person; a new major opens an issue instead, because its PHP requirement
 and `user_saml` need a person. A merged pin goes out the next Tuesday, and the
 window goes back by itself if the box does not hold. Run it by hand from the Actions tab (`workflow_dispatch`), or locally:
@@ -221,8 +220,19 @@ window goes back by itself if the box does not hold. Run it by hand from the Act
 cd kobox && pnpm build && node dist/tools/watchPins.js plan
 ```
 
-The repository must allow GitHub Actions to create pull requests (Settings →
-Actions → General → Workflow permissions).
+The pull requests are opened by a private GitHub App installed on this
+repository only, because GitHub holds the CI of one opened with the workflow
+token until a person approves it, and does not count a `workflow_dispatch` run
+as a required check. To set it up (Settings → Developer settings → GitHub Apps):
+
+- repository permissions **Contents** and **Pull requests**, both read and
+  write; no webhook, nothing else;
+- its client ID in the Actions variable `PINS_APP_CLIENT_ID`, a generated
+  private key (the whole `.pem`) in the Actions secret `PINS_APP_PRIVATE_KEY`;
+- "Allow auto-merge" on in the repository's settings.
+
+To revoke it, delete the key on the App's page: the watch then fails before it
+proposes anything.
 
 Until 2026-12-23 the pins were `KOBOX_<COMPONENT>_URL` and `_SHA256` variables
 in `/etc/kobox/worker.env`. They are no longer read: `kobox install` says so for

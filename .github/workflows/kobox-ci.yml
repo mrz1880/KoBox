@@ -12,10 +12,6 @@ on:
   # checks on main, and a filtered-out workflow never reports, which would
   # block a docs-only PR forever. The changes job decides instead.
   pull_request:
-  # the weekly release watch (kobox-pins.yml) starts it on the branch of each
-  # pull request it opens: a pull request opened with the workflow token
-  # triggers no workflow by itself, and both jobs are required checks
-  workflow_dispatch:
 
 defaults:
   run:

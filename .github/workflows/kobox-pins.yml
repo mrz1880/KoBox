@@ -1,10 +1,16 @@
 # The weekly release watch: one pull request per component with a newer release
-# upstream, merged by itself once its CI passed (Nextcloud excepted, whose
+# upstream, merged by GitHub once its CI passed (Nextcloud excepted, whose
 # upgrade moves a database), and an issue for a new Nextcloud major. A new
 # rTorrent is built first (rtorrent-build.yml). The Tuesday window installs
 # what was merged, and goes back by itself if the box does not hold. The logic
 # lives in kobox/src/tools (unit-tested); this file only runs it and talks to
 # GitHub.
+#
+# The pull requests are opened as a GitHub App (docs/OPS.md): with the workflow
+# token their CI waits for a person's approval, and a CI started by hand
+# (workflow_dispatch) does not count for main's required checks. The App's
+# token can merge what the box installs, so a job asks for it only once every
+# dependency has run, and installs those without their scripts.
 name: kobox-pins
 
 on:
@@ -17,8 +23,6 @@ permissions:
   contents: write
   pull-requests: write
   issues: write
-  # to start kobox-ci on each branch it pushes
-  actions: write
 
 defaults:
   run:
@@ -28,12 +32,15 @@ jobs:
   watch:
     name: look for newer releases
     runs-on: ubuntu-latest
-    # each pull request waits for its CI, end to end included, before merging
-    timeout-minutes: 300
+    timeout-minutes: 30
     outputs:
-      rtorrent: ${{ steps.propose.outputs.rtorrent }}
+      rtorrent: ${{ steps.prepare.outputs.rtorrent }}
+      pulls: ${{ steps.propose.outputs.pulls }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          # pushed with the App's token, or no CI starts
+          persist-credentials: false
       - uses: pnpm/action-setup@v4
         with:
           package_json_file: kobox/package.json
@@ -42,10 +49,10 @@ jobs:
           node-version: 24
           cache: pnpm
           cache-dependency-path: kobox/pnpm-lock.yaml
-      - run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm build
-      - name: Open a pull request or an issue per change
-        id: propose
+      - name: Commit each new release to its branch, open an issue per new major
+        id: prepare
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -53,6 +60,7 @@ jobs:
           git config user.name 'kobox-pins'
           git config user.email 'kobox-pins@users.noreply.github.com'
           node dist/tools/watchPins.js plan > "$RUNNER_TEMP/plan.jsonl"
+          touch "$RUNNER_TEMP/proposals.jsonl"
           while read -r change; do
             component=$(jq -r .component <<<"$change")
             from=$(jq -r .from <<<"$change")
@@ -66,7 +74,7 @@ jobs:
             fi
             build=$(jq -r '.toBuild // empty' <<<"$change")
             if [ -n "$build" ]; then
-              # built, pinned and merged by the jobs below
+              # built, pinned and proposed by the jobs below
               echo "rtorrent=$build" >> "$GITHUB_OUTPUT"
               continue
             fi
@@ -79,19 +87,41 @@ jobs:
             git switch --quiet --create "$branch" origin/main
             node dist/tools/watchPins.js set "$component" "$(jq -r .url <<<"$change")" "$(jq -r .sha256 <<<"$change")"
             git commit --quiet --all --message "chore(pins): $component $from -> $to"
-            git push --quiet origin "$branch"
-            gh pr create --head "$branch" --base main \
-              --title "chore(pins): $component $from -> $to" \
-              --body "Upstream published $component $to. The sha256 was computed from the download and checked against the sum upstream publishes, when it publishes one. Merged by itself once its CI passes (Nextcloud excepted); the Tuesday 05:00 window then installs it, and goes back if the box does not hold."
-            if [[ "$component" == nextcloud* ]]; then
-              # its upgrade moves a database: a person merges it
-              gh workflow run kobox-ci.yml --ref "$branch"
-            else
-              bash tools/pins/merge-when-green.sh "$branch"
-              git fetch --quiet origin main
-            fi
             git switch --quiet --detach origin/main
+            jq -c --arg branch "$branch" '. + {branch: $branch}' <<<"$change" >> "$RUNNER_TEMP/proposals.jsonl"
           done < "$RUNNER_TEMP/plan.jsonl"
+      - id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.PINS_APP_CLIENT_ID }}
+          private-key: ${{ secrets.PINS_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Open a pull request per new release
+        id: propose
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          set -euo pipefail
+          gh auth setup-git
+          pulls=""
+          while read -r change; do
+            component=$(jq -r .component <<<"$change")
+            from=$(jq -r .from <<<"$change")
+            to=$(jq -r .to <<<"$change")
+            branch=$(jq -r .branch <<<"$change")
+            git push --quiet origin "$branch"
+            pull=$(gh pr create --head "$branch" --base main \
+              --title "chore(pins): $component $from -> $to" \
+              --body "Upstream published $component $to. The sha256 was computed from the download and checked against the sum upstream publishes, when it publishes one. Merged by itself once its CI passes (Nextcloud excepted); the Tuesday 05:00 window then installs it, and goes back if the box does not hold.")
+            echo "$pull"
+            # Nextcloud's upgrade moves a database: a person merges it
+            [[ "$component" == nextcloud* ]] && continue
+            pulls="$pulls $pull"
+            echo "pulls=$pulls" >> "$GITHUB_OUTPUT"
+            # one refusal does not hold back the next release: the last job reports it
+            gh pr merge "$pull" --auto --squash || echo "::warning::no auto-merge on $pull"
+          done < "$RUNNER_TEMP/proposals.jsonl"
 
   # A new upstream rTorrent: record its sources' sums on a branch, build it
   # there, pin the build, and merge like any other version.
@@ -136,17 +166,19 @@ jobs:
     name: pin rTorrent ${{ needs.watch.outputs.rtorrent }}
     needs: [watch, rtorrent-sources, rtorrent-build]
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 15
+    outputs:
+      pull: ${{ steps.propose.outputs.pull }}
     env:
       BRANCH: ${{ needs.rtorrent-sources.outputs.branch }}
       VERSION: ${{ needs.watch.outputs.rtorrent }}
       URL: ${{ needs.rtorrent-build.outputs.url }}
       SHA256: ${{ needs.rtorrent-build.outputs.sha256 }}
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.rtorrent-sources.outputs.branch }}
+          persist-credentials: false
       - uses: pnpm/action-setup@v4
         with:
           package_json_file: kobox/package.json
@@ -155,9 +187,10 @@ jobs:
           node-version: 24
           cache: pnpm
           cache-dependency-path: kobox/pnpm-lock.yaml
-      - run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm build
-      - name: Pin the build, then merge once the CI passed
+      - name: Pin the build
+        id: pin
         run: |
           set -euo pipefail
           git config user.name 'kobox-pins'
@@ -165,9 +198,45 @@ jobs:
           from=$(jq -r '.rtorrent.url' pins.json | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
           node dist/tools/watchPins.js set rtorrent "$URL" "$SHA256"
           git commit --quiet --all --message "chore(pins): rtorrent $from -> $VERSION"
+          echo "from=$from" >> "$GITHUB_OUTPUT"
+      - id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.PINS_APP_CLIENT_ID }}
+          private-key: ${{ secrets.PINS_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Open its pull request
+        id: propose
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          FROM: ${{ steps.pin.outputs.from }}
+        run: |
+          set -euo pipefail
+          gh auth setup-git
           git push --quiet origin "$BRANCH"
-          gh pr create --head "$BRANCH" --base main \
-            --title "chore(pins): rtorrent $from -> $VERSION" \
-            --body "Upstream published rTorrent $VERSION. KoBox built it for Debian 13 (release rtorrent-v$VERSION, from the sources recorded in kobox/tools/rtorrent/upstream.sha256). The end-to-end tests run members on it. Merged by itself once its CI passes; the Tuesday 05:00 window then installs it, and goes back if the box does not hold."
-          bash tools/pins/merge-when-green.sh "$BRANCH"
+          pull=$(gh pr create --head "$BRANCH" --base main \
+            --title "chore(pins): rtorrent $FROM -> $VERSION" \
+            --body "Upstream published rTorrent $VERSION. KoBox built it for Debian 13 (release rtorrent-v$VERSION, from the sources recorded in kobox/tools/rtorrent/upstream.sha256). The end-to-end tests run members on it. Merged by itself once its CI passes; the Tuesday 05:00 window then installs it, and goes back if the box does not hold.")
+          echo "pull=$pull" >> "$GITHUB_OUTPUT"
+          gh pr merge "$pull" --auto --squash || echo "::warning::no auto-merge on $pull"
 
+  # Red when a release did not go in, so that a person hears of it.
+  merged:
+    name: wait for the merges
+    needs: [watch, rtorrent-pin]
+    # rtorrent-pin is skipped most weeks
+    if: ${{ !cancelled() && (needs.watch.outputs.pulls != '' || needs.rtorrent-pin.outputs.pull != '') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          PULLS: ${{ needs.watch.outputs.pulls }} ${{ needs.rtorrent-pin.outputs.pull }}
+        run: |
+          read -ra pulls <<<"$PULLS"
+          bash tools/pins/wait-for-merge.sh "${pulls[@]}"
