@@ -8,8 +8,8 @@ KoBox is a multi-user seedbox for a dedicated server running Debian 13 (trixie).
 gets their own rTorrent, their own disk quota and their own way in; the administrator runs the
 whole box from a web console and a single command-line tool.
 
-KoBox started as a fork of [MySB](https://github.com/toulousain79/MySB) and replaces it piece by
-piece. Its security stance is the same: incoming peers are filtered through IP blocklists and a
+KoBox started as a fork of [MySB](https://github.com/toulousain79/MySB), which it replaces. Its
+security stance is the same: incoming peers are filtered through IP blocklists and a
 tracker whitelist, and outgoing DNS queries leave the box encrypted. What changed is how the box
 is driven: the bash scripts gave way to a tested TypeScript application, where a root worker is
 the only process allowed to touch the system and the web portal holds no privilege at all.
@@ -77,8 +77,8 @@ kobox upgrade --rollback
 ### Repository layout
 
 KoBox lives in [`kobox/`](kobox): domain, use cases, adapters, CLI, worker and portal, with
-their tests. Everything else at the root is the MySB code inherited from the fork, kept read-only
-while KoBox replaces it. KoBox still reads the rTorrent templates in `templates/rtorrent/`.
+their tests. The MySB code it replaced left the tree in December 2026; each of its versions stays
+readable under an `archive/*` tag, the last one being `archive/v7.3`.
 
 To start working on it: `cd kobox && pnpm install && pnpm test`, then see `docs/DEV.md`.
 
@@ -92,8 +92,8 @@ KoBox est une seedbox multi-utilisateurs pour un serveur dédié sous Debian 13 
 membre a son propre rTorrent, son propre quota disque et ses propres accès ; l'administrateur
 pilote toute la box depuis une console web et un unique outil en ligne de commande.
 
-KoBox est né d'un fork de [MySB](https://github.com/toulousain79/MySB) et le remplace morceau
-par morceau. La philosophie de sécurité reste la même : les pairs entrants passent par des listes
+KoBox est né d'un fork de [MySB](https://github.com/toulousain79/MySB) et le remplace.
+La philosophie de sécurité reste la même : les pairs entrants passent par des listes
 de blocage d'IP et une liste blanche de trackers, et les requêtes DNS sortantes quittent la box
 chiffrées. Ce qui change, c'est la façon de piloter la box : les scripts bash ont laissé la place
 à une application TypeScript testée, où un worker root est le seul processus autorisé à toucher
@@ -166,9 +166,8 @@ kobox upgrade --rollback
 ### Organisation du dépôt
 
 KoBox vit dans [`kobox/`](kobox) : domaine, cas d'usage, adaptateurs, CLI, worker et portail,
-avec leurs tests. Tout le reste à la racine est le code MySB hérité du fork, laissé en lecture
-seule pendant que KoBox le remplace. KoBox lit encore les modèles rTorrent de
-`templates/rtorrent/`.
+avec leurs tests. Le code MySB qu'il remplace a quitté l'arbre en décembre 2026 ; chacune de ses
+versions reste lisible sous un tag `archive/*`, la dernière étant `archive/v7.3`.
 
 Pour s'y mettre : `cd kobox && pnpm install && pnpm test`, puis voir `docs/DEV.md`.
 
