@@ -1,7 +1,7 @@
 {
   "rutorrent": {
-    "url": "https://github.com/Novik/ruTorrent/archive/refs/tags/v5.3.29.tar.gz",
-    "sha256": "b857f6a1628e18081e91792af662fa543579242d24d4a0f1a79af9ecb1c6b7bd"
+    "url": "https://github.com/Novik/ruTorrent/archive/refs/tags/v5.3.30.tar.gz",
+    "sha256": "1152ed14d4a83f8c19a38ed81e34678c2ce7ee2548251bc1ffc99775a638c8d9"
   },
   "nanomon": {
     "url": "https://github.com/mrz1880/nanomon/releases/download/v0.6.2/nanomon-x86_64-unknown-linux-musl",
