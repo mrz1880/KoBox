@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { versionOf, type PinnedComponent } from './pinWatch.js';
 
-export type UpstreamFetch = (url: string) => Promise<{
+export type UpstreamFetch = (url: string, init?: { headers: Record<string, string> }) => Promise<{
   ok: boolean;
   status: number;
   json(): Promise<unknown>;
@@ -21,6 +21,7 @@ interface GitHubRelease {
 }
 
 const GITHUB = 'https://github.com/';
+const GITHUB_API = 'https://api.github.com/';
 
 // Where each component is published, and which file of a release KoBox installs.
 const ON_GITHUB: Readonly<Record<Exclude<PinnedComponent, 'nextcloud'>, { project: string; asset?: RegExp }>> = {
@@ -42,7 +43,12 @@ const NEXTCLOUD_RELEASES = 'https://download.nextcloud.com/server/releases/';
 const NEXTCLOUD_TARBALL = /nextcloud-(\d+\.\d+\.\d+)\.tar\.bz2"/g;
 
 export class UpstreamReleases {
-  constructor(private readonly fetchFn: UpstreamFetch) {}
+  // githubToken: without one GitHub allows an address 60 calls an hour, which
+  // the machines of GitHub Actions share and use up
+  constructor(
+    private readonly fetchFn: UpstreamFetch,
+    private readonly githubToken?: string,
+  ) {}
 
   // upstream's published release versions, as upstream spells them
   async versions(component: PinnedComponent): Promise<string[]> {
@@ -80,7 +86,7 @@ export class UpstreamReleases {
   }
 
   private async githubReleases(component: Exclude<PinnedComponent, 'nextcloud'>): Promise<GitHubRelease[]> {
-    const response = await this.get(`https://api.github.com/repos/${repoOf(component)}/releases?per_page=20`);
+    const response = await this.get(`${GITHUB_API}repos/${repoOf(component)}/releases?per_page=20`);
     const releases = (await response.json()) as GitHubRelease[];
     return releases.filter((release) => !release.draft && !release.prerelease);
   }
@@ -99,7 +105,11 @@ export class UpstreamReleases {
   }
 
   private async get(url: string): ReturnType<UpstreamFetch> {
-    const response = await this.fetchFn(url);
+    // the token goes to GitHub's API only, never to a host serving a download
+    const response =
+      this.githubToken !== undefined && url.startsWith(GITHUB_API)
+        ? await this.fetchFn(url, { headers: { authorization: `Bearer ${this.githubToken}` } })
+        : await this.fetchFn(url);
     if (!response.ok) {
       throw new Error(`${url} answered ${String(response.status)}`);
     }
