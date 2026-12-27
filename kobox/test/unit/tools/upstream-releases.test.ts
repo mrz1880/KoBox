@@ -119,5 +119,24 @@ describe('the releases upstream publishes', () => {
 
     expect((await releases.release('rutorrent', '5.3.30')).url).toContain('/v5.3.30.tar.gz');
   });
+
+  // anonymous calls share 60 an hour per address, which CI machines have in common
+  it('should_identify_itself_to_the_github_api_and_to_no_other_host', async () => {
+    const archive = 'https://github.com/Novik/ruTorrent/archive/refs/tags/v5.3.30.tar.gz';
+    const api = 'https://api.github.com/repos/Novik/ruTorrent/releases?per_page=20';
+    const answer = upstream({
+      [api]: [{ tag_name: 'v5.3.30', draft: false, prerelease: false, assets: [] }],
+      [archive]: BODY,
+    });
+    const sent = new Map<string, unknown>();
+    const releases = new UpstreamReleases((url, init) => {
+      sent.set(url, init?.headers);
+      return answer(url);
+    }, 'a-token');
+
+    await releases.release('rutorrent', '5.3.30');
+
+    expect(sent).toEqual(new Map<string, unknown>([[api, { authorization: 'Bearer a-token' }], [archive, undefined]]));
+  });
 });
 

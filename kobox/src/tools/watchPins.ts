@@ -6,14 +6,15 @@ import { UpstreamReleases } from './upstreamReleases.js';
 // The weekly release watch, run by .github/workflows/kobox-pins.yml:
 //   node dist/tools/watchPins.js plan            one JSON line per change to propose
 //   node dist/tools/watchPins.js set <component> <url> <sha256>
-// Both act on pins.json in the current directory.
+// Both act on pins.json in the current directory. plan reads GitHub's API with
+// GH_TOKEN when it is set.
 const PINS = 'pins.json';
 const E2E_PINS = 'test/fixtures/pins-e2e.json';
 
 async function main(argv: readonly string[]): Promise<void> {
   const [command, component, url, sha256] = argv;
   if (command === 'plan') {
-    const plan = await planPins(readFileSync(PINS, 'utf8'), new UpstreamReleases(fetch));
+    const plan = await planPins(readFileSync(PINS, 'utf8'), new UpstreamReleases(fetch, process.env.GH_TOKEN));
     for (const change of plan) {
       process.stdout.write(`${JSON.stringify(change)}\n`);
     }
