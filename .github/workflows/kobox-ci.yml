@@ -1,4 +1,4 @@
-# CI for the kobox/ rewrite only — legacy MySB workflows are untouched.
+# The tests every pull request must pass, and those of what main became.
 name: kobox-ci
 
 on:

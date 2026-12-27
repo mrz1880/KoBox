@@ -1,8 +1,7 @@
 # KoBox : développement local
 
-Le code neuf vit dans **`kobox/`** (TypeScript strict, architecture hexagonale). Le reste du
-repo est le legacy MySB : **on n'y touche pas**. KoBox le remplace morceau par morceau, sans le
-modifier.
+Le code vit dans **`kobox/`** (TypeScript strict, architecture hexagonale). Le code MySB qu'il
+remplace n'est plus dans l'arbre : pour le relire, `git show archive/v7.3:<chemin>`.
 
 ## Prérequis
 
@@ -150,8 +149,7 @@ multipass shell kobox-test
 
 1. **Jamais** de test contre une seedbox en production : tout se joue dans le conteneur ou une VM
    jetable.
-2. Le legacy (`install/ web/ inc/ bin/ scripts/ templates/ upgrade/`) est en lecture seule.
-3. `pnpm lint` interdit `any` ; le domaine n'importe ni Drizzle, ni pino, ni `node:*`.
+2. `pnpm lint` interdit `any` ; le domaine n'importe ni Drizzle, ni pino, ni `node:*`.
 
 ## Publier une version
 
