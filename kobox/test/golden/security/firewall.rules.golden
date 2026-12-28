@@ -6,6 +6,7 @@
 :OUTPUT ACCEPT [0:0]
 :kobox-meter-in - [0:0]
 :kobox-meter-out - [0:0]
+:kobox-scgi - [0:0]
 :kobox-u-alice - [0:0]
 :kobox-u-bob - [0:0]
 -A INPUT -i lo -j ACCEPT
@@ -35,18 +36,13 @@
 -A INPUT -s 10.0.0.0/24 -p tcp --dport 2049 -j ACCEPT
 -A INPUT -s 10.0.0.0/24 -p tcp --dport 32767 -j ACCEPT
 -A INPUT -s 10.0.0.0/24 -p udp --dport 32767 -j ACCEPT
--A INPUT -s 10.0.0.0/24 -p tcp --dport 445 -j ACCEPT
 -A INPUT -s 10.0.1.0/24 -p tcp --dport 111 -j ACCEPT
 -A INPUT -s 10.0.1.0/24 -p udp --dport 111 -j ACCEPT
 -A INPUT -s 10.0.1.0/24 -p tcp --dport 2049 -j ACCEPT
 -A INPUT -s 10.0.1.0/24 -p tcp --dport 32767 -j ACCEPT
 -A INPUT -s 10.0.1.0/24 -p udp --dport 32767 -j ACCEPT
+-A INPUT -s 10.0.0.0/24 -p tcp --dport 445 -j ACCEPT
 -A INPUT -s 10.0.1.0/24 -p tcp --dport 445 -j ACCEPT
--A INPUT -s 10.0.2.0/24 -p tcp --dport 111 -j ACCEPT
--A INPUT -s 10.0.2.0/24 -p udp --dport 111 -j ACCEPT
--A INPUT -s 10.0.2.0/24 -p tcp --dport 2049 -j ACCEPT
--A INPUT -s 10.0.2.0/24 -p tcp --dport 32767 -j ACCEPT
--A INPUT -s 10.0.2.0/24 -p udp --dport 32767 -j ACCEPT
 -A INPUT -s 10.0.2.0/24 -p tcp --dport 445 -j ACCEPT
 -A INPUT -p tcp --dport 45001 -j kobox-u-alice
 -A INPUT -p tcp --dport 45002 -j kobox-u-bob
@@ -54,7 +50,15 @@
 -A FORWARD -s 10.0.0.0/24 -j ACCEPT
 -A FORWARD -s 10.0.1.0/24 -j ACCEPT
 -A FORWARD -s 10.0.2.0/24 -j ACCEPT
+-A OUTPUT -o lo -p tcp --syn -j kobox-scgi
 -A OUTPUT -j kobox-meter-out
+-A kobox-scgi -m owner --uid-owner root -j RETURN
+-A kobox-scgi -m owner --uid-owner www-data -j RETURN
+-A kobox-scgi -p tcp --dport 51101 -m owner --uid-owner 1001 -j RETURN
+-A kobox-scgi -p tcp --dport 51101 -j REJECT --reject-with tcp-reset
+-A kobox-scgi -p tcp --dport 51102 -m owner --uid-owner 1002 -j RETURN
+-A kobox-scgi -p tcp --dport 51102 -j REJECT --reject-with tcp-reset
+-A kobox-scgi -p tcp --dport 8190 -j REJECT --reject-with tcp-reset
 -A kobox-u-alice -j kobox-meter-in
 -A kobox-u-alice -j ACCEPT
 -A kobox-u-bob -j kobox-meter-in

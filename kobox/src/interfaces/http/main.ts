@@ -10,6 +10,7 @@ import { buildPortalServer } from './server.js';
 import { CryptoTotp } from '../../infrastructure/system/CryptoTotp.js';
 import { EnterTwoStepCode } from '../../application/portal/EnterTwoStepCode.js';
 import { TwoStepSetup } from '../../application/portal/TwoStepSetup.js';
+import { ConfirmCurrentPassword } from '../../application/portal/ConfirmCurrentPassword.js';
 import { AwaitJob } from '../../application/jobs/AwaitJob.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -55,7 +56,7 @@ async function main(): Promise<void> {
       patienceMs: SAVE_PATIENCE_MS,
       everyMs: JOB_LOOK_EVERY_MS,
     }),
-    hasher: container.hasher,
+    confirmCurrentPassword: new ConfirmCurrentPassword(authDeps),
     passwords: container.passwords,
     inviteMember: container.inviteMember,
     sendPasswordLink: container.sendPasswordLink,

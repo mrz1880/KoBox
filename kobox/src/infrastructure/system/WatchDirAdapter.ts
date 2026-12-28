@@ -4,7 +4,8 @@ import type { WatchDir } from '../../domain/torrent/WatchDir.js';
 import type { Username } from '../../domain/user/Username.js';
 import { homeOf } from '../../domain/user/homeDirectory.js';
 import { CONFIG_DROP_IN_TREE } from '../../domain/torrent/memberTrees.js';
-import { runAllowing, runOrThrow, type CommandRunner } from './CommandRunner.js';
+import { asMember } from './asMember.js';
+import { CommandFailedError, runAllowing, runOrThrow, type CommandRunner } from './CommandRunner.js';
 
 // systemctl's exit status for a unit that does not exist
 const UNIT_NOT_FOUND = 5;
@@ -16,6 +17,8 @@ const FIND_MISSING_START_POINT = 1;
 // and list their downloads. The web server joins each member's group instead,
 // which is what lets nginx stream a finished file, ruTorrent and Nextcloud
 // drop a .torrent into watch, and nobody else in.
+// Everything under the home is done as the member: they may have put a link
+// anywhere in it, and root would hand them whatever it leads to.
 export class WatchDirAdapter implements WatchDirPort {
   constructor(private readonly runner: CommandRunner) {}
 
@@ -43,7 +46,7 @@ export class WatchDirAdapter implements WatchDirPort {
       // a tree that is already gone holds nothing
       const found = await runAllowing(
         this.runner,
-        { command: 'find', args: [path, '-mindepth', '1', '-print', '-quit'] },
+        asMember(username, 'find', [path, '-mindepth', '1', '-print', '-quit']),
         [FIND_MISSING_START_POINT],
       );
       if (found.stdout.trim() !== '') {
@@ -56,7 +59,7 @@ export class WatchDirAdapter implements WatchDirPort {
     // rmdir and not rm -r: something written in between makes it fail rather
     // than vanish
     for (const path of present) {
-      await runOrThrow(this.runner, { command: 'rmdir', args: [path] });
+      await runOrThrow(this.runner, asMember(username, 'rmdir', [path]));
     }
     return true;
   }
@@ -83,9 +86,16 @@ export class WatchDirAdapter implements WatchDirPort {
   }
 
   private async install(username: Username, mode: string, path: string): Promise<void> {
-    await runOrThrow(this.runner, {
-      command: 'install',
-      args: ['-d', '-o', username.value, '-g', username.value, '-m', mode, path],
-    });
+    const request = asMember(username, 'install', ['-d', '-m', mode, path]);
+    const result = await this.runner.run(request);
+    if (result.exitCode === 0) {
+      return;
+    }
+    // a folder root made before this one ran as the member keeps its mode; it
+    // does its job as long as the member can enter it
+    const usable = await this.runner.run(asMember(username, 'test', ['-d', path, '-a', '-x', path]));
+    if (usable.exitCode !== 0) {
+      throw new CommandFailedError(request, result);
+    }
   }
 }

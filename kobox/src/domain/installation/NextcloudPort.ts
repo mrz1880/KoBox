@@ -68,6 +68,8 @@ export interface NextcloudPort {
   // deletes the account and the data Nextcloud itself holds for it; an account
   // that is already gone is not a failure
   deleteUser(username: Username): Promise<void>;
+  // an account Nextcloud does not hold is not a failure
+  setUserEnabled(username: Username, enabled: boolean): Promise<void>;
   setAdmin(username: Username, admin: boolean): Promise<void>;
   ensureLocalMount(username: Username, label: string, absolutePath: string): Promise<void>;
 }

@@ -55,6 +55,8 @@ export interface AccountIds {
 export interface UserIdentityPort {
   uidOf(username: Username): Promise<number | undefined>;
   idsOf(username: Username): Promise<AccountIds | undefined>;
+  // the service account the portal runs under; undefined while not installed
+  portalUid(): Promise<number | undefined>;
 }
 
 // undefined = NXDOMAIN / no A record. Resolution failures are soft: a

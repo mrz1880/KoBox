@@ -1,24 +1,28 @@
 import { AppToken } from '../../domain/portal/AppToken.js';
-import { isLocked, lockExpiry, MAX_LOGIN_FAILURES } from '../../domain/portal/policy.js';
 import { isUseWorthRecording } from '../../domain/portal/MemberAppTokens.js';
 import type {
   AppTokenRepository,
-  LoginAttemptsPort,
   PortalCredentialsPort,
   SessionTokenPort,
 } from '../../domain/portal/ports.js';
-import type { Role } from '../../domain/portal/Role.js';
 import { Username } from '../../domain/user/Username.js';
+import type { UserRepository } from '../../domain/user/ports.js';
 
-export interface AuthenticatedApp {
-  readonly username: Username;
-  readonly role: Role;
-}
+// The member a token stands for, and nothing of their role: a token opens its
+// own member's rTorrent, whoever that member is.
+export type AppAuthentication =
+  | { readonly ok: true; readonly username: Username }
+  | {
+      readonly ok: false;
+      // unknown-token: well formed, and nobody's or someone else's
+      // not-now: the right token of a member who may not come in at present
+      readonly reason: 'malformed' | 'unknown-token' | 'not-now';
+    };
 
 interface Deps {
+  readonly users: Pick<UserRepository, 'findByUsername'>;
   readonly credentials: PortalCredentialsPort;
   readonly appTokens: Pick<AppTokenRepository, 'findByHash' | 'recordUse'>;
-  readonly attempts: LoginAttemptsPort;
   readonly tokens: SessionTokenPort;
   readonly clock: () => string;
 }
@@ -31,59 +35,40 @@ interface Deps {
 //
 // The token is compared by its sha256, the same treatment sessions get: it is
 // 32 bytes of CSPRNG, so a fast hash is right: a slow KDF protects a guessable
-// secret, and this one is not guessable.
+// secret, and this one is not guessable. For the same reason a wrong token
+// never touches the sign-in lockout: counting it would guard nothing and let
+// anyone lock a member out, and a right one says nothing about who is typing
+// passwords.
 export class AuthenticateApp {
   constructor(private readonly deps: Deps) {}
 
-  async execute(command: {
-    readonly username: string;
-    readonly token: string;
-  }): Promise<AuthenticatedApp | undefined> {
+  async execute(command: { readonly username: string; readonly token: string }): Promise<AppAuthentication> {
     let username: Username;
     let token: AppToken;
     try {
       username = Username.parse(command.username);
       token = AppToken.parse(command.token);
     } catch {
-      return undefined;
-    }
-
-    // the SAME lockout the login form uses, from the same domain policy: two
-    // doors onto the same accounts must not have two different thresholds, and
-    // this one would otherwise be the unrated way in
-    const attempt = await this.deps.attempts.get(username);
-    if (isLocked(attempt?.lockedUntil, this.deps.clock())) {
-      return undefined;
+      return { ok: false, reason: 'malformed' };
     }
 
     const issued = await this.deps.appTokens.findByHash(this.deps.tokens.hashToken(token.reveal()));
-    const stored = await this.deps.credentials.find(username);
     // a token is the credential of ONE member: presented under another
     // username, it is as wrong as no token at all
-    if (issued === undefined || !issued.username.equals(username) || stored === undefined) {
-      await this.recordFailure(username);
-      return undefined;
+    if (issued?.username.equals(username) !== true) {
+      return { ok: false, reason: 'unknown-token' };
     }
+    const user = await this.deps.users.findByUsername(username);
+    const stored = await this.deps.credentials.find(username);
     // a member still on a temporary password has not proven who they are yet
-    if (stored.mustChangePassword === true) {
-      return undefined;
+    if (user === undefined || user.status.isSuspended() || stored === undefined || stored.mustChangePassword === true) {
+      return { ok: false, reason: 'not-now' };
     }
 
-    await this.deps.attempts.clear(username);
     const now = this.deps.clock();
     if (isUseWorthRecording(issued.token.lastUsedAt, now)) {
       await this.deps.appTokens.recordUse(issued.token.id, now);
     }
-    return { username, role: stored.role };
-  }
-
-  private async recordFailure(username: Username): Promise<void> {
-    const current = await this.deps.attempts.get(username);
-    const failures = (current?.failures ?? 0) + 1;
-    await this.deps.attempts.save({
-      username,
-      failures,
-      ...(failures >= MAX_LOGIN_FAILURES && { lockedUntil: lockExpiry(this.deps.clock()) }),
-    });
+    return { ok: true, username };
   }
 }

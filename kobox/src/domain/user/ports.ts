@@ -130,11 +130,20 @@ export interface PasswordOpenerPort {
 }
 
 // A service that keeps its own copy of a member's password (Samba, Nextcloud):
-// whatever the member signs in to the portal with must open it too. Both calls
+// whatever the member signs in to the portal with must open it too. All calls
 // are idempotent, and a service that is not installed accepts them as no-ops.
 export interface ServiceLoginPort {
   setPassword(username: Username, password: Password): Promise<void>;
   remove(username: Username): Promise<void>;
+  // the login stops opening until resume, and keeps its password
+  suspend(username: Username): Promise<void>;
+  resume(username: Username): Promise<void>;
+}
+
+// What the other contexts recorded under a member's name (their machine, their
+// addresses, their history): none of it may greet whoever takes the name next.
+export interface MemberRecordsPort {
+  forget(username: Username): Promise<void>;
 }
 
 export interface NotificationPort {

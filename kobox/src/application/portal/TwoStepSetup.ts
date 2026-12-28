@@ -1,10 +1,12 @@
-import type { PortalCredentialsPort, TotpPort } from '../../domain/portal/ports.js';
+import type { LoginAttemptsPort, PortalCredentialsPort, TotpPort } from '../../domain/portal/ports.js';
 import type { TotpSecret } from '../../domain/portal/TotpSecret.js';
 import { withoutCredential } from '../../domain/portal/credentials.js';
 import type { Username } from '../../domain/user/Username.js';
+import { checkTwoStepCode } from './guesses.js';
 
 interface Deps {
   readonly credentials: PortalCredentialsPort;
+  readonly attempts: LoginAttemptsPort;
   readonly totp: TotpPort;
 }
 
@@ -15,20 +17,49 @@ interface CodeCommand {
   readonly nowMs: number;
 }
 
+interface BeginCommand extends Omit<CodeCommand, 'code'> {
+  // asked only of a member whose two-step sign-in is already on
+  readonly code?: string;
+}
+
+type CodeRefusal = 'wrong-code' | 'locked';
+
+export type BeginOutcome =
+  | { readonly ok: true; readonly secret: TotpSecret }
+  | { readonly ok: false; readonly reason: 'no-login' | CodeRefusal };
+
+export type TurnOffOutcome = 'off' | 'not-on' | CodeRefusal;
+
 // A member turns two-step sign-in on from their own account: a secret is shown
-// once, and only a first code from their app proves it was written down. Off
-// takes a current code, so a stolen session alone cannot remove it.
+// once, and only a first code from their app proves it was written down. Off, or
+// a new secret in place of the current one, takes a current code, so a stolen
+// session alone cannot remove it.
 export class TwoStepSetup {
   constructor(private readonly deps: Deps) {}
 
-  async begin(username: Username, now: string): Promise<TotpSecret | undefined> {
-    const stored = await this.deps.credentials.find(username);
+  async begin(command: BeginCommand): Promise<BeginOutcome> {
+    const stored = await this.deps.credentials.find(command.username);
     if (stored === undefined) {
-      return undefined;
+      return { ok: false, reason: 'no-login' };
     }
     const secret = this.deps.totp.newSecret();
-    await this.deps.credentials.save({ ...stored, twoStepPending: secret }, now);
-    return secret;
+    const { twoStep } = stored;
+    if (twoStep === undefined) {
+      await this.deps.credentials.save({ ...stored, twoStepPending: secret }, command.now);
+      return { ok: true, secret };
+    }
+    if (command.code === undefined) {
+      return { ok: false, reason: 'wrong-code' };
+    }
+    const check = await checkTwoStepCode(this.deps, { ...command, code: command.code, twoStep });
+    if (!check.ok) {
+      return check;
+    }
+    await this.deps.credentials.save(
+      { ...stored, twoStep: { ...twoStep, lastStep: check.step }, twoStepPending: secret },
+      command.now,
+    );
+    return { ok: true, secret };
   }
 
   async confirm(command: CodeCommand): Promise<boolean> {
@@ -48,18 +79,18 @@ export class TwoStepSetup {
     return true;
   }
 
-  async turnOff(command: CodeCommand): Promise<boolean> {
+  async turnOff(command: CodeCommand): Promise<TurnOffOutcome> {
     const stored = await this.deps.credentials.find(command.username);
     const twoStep = stored?.twoStep;
     if (stored === undefined || twoStep === undefined) {
-      return false;
+      return 'not-on';
     }
-    const step = this.deps.totp.stepOf(twoStep.secret, command.code, command.nowMs);
-    if (step === undefined || step <= (twoStep.lastStep ?? -1)) {
-      return false;
+    const check = await checkTwoStepCode(this.deps, { ...command, twoStep });
+    if (!check.ok) {
+      return check.reason;
     }
     await this.deps.credentials.save(withoutCredential(stored, 'twoStep'), command.now);
-    return true;
+    return 'off';
   }
 
   // root's way back in for a member who lost their phone: no code asked

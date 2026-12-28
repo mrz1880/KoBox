@@ -1,7 +1,33 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { randomBytes } from 'node:crypto';
+import {
+  closeSync,
+  existsSync,
+  fchmodSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import type { RenderedFile, RtorrentConfigPort } from '../../domain/torrent/ports.js';
 import { runOrThrow, type CommandRunner } from './CommandRunner.js';
+import { readRegularFile } from './regularFile.js';
+
+const ROOT_UID = 0;
+
+// Root writes in folders members own (.rtorrent.rc, config.d): a folder on the
+// way that is a link of theirs leads wherever they chose. A link root made
+// (/var/run) is part of the system.
+function refuseMembersLinks(path: string): void {
+  for (let dir = dirname(path); dir !== dirname(dir); dir = dirname(dir)) {
+    const facts = lstatSync(dir, { throwIfNoEntry: false });
+    if (facts?.isSymbolicLink() === true && facts.uid !== ROOT_UID) {
+      throw new Error(`${path}: ${dir} is a link that does not belong to root, nothing written`);
+    }
+  }
+}
 
 // Applies rendered files idempotently: a file is rewritten only when its
 // content differs, and nothing outside the given list is ever touched —
@@ -33,31 +59,52 @@ export class RtorrentConfigAdapter implements RtorrentConfigPort {
     if (file.group === 'root') {
       return; // /etc/kobox and friends: widening these would be the opposite fix
     }
-    await runOrThrow(this.runner, { command: 'chown', args: [`root:${file.group}`, dir] });
+    await runOrThrow(this.runner, { command: 'chown', args: ['-h', `root:${file.group}`, dir] });
     await runOrThrow(this.runner, { command: 'chmod', args: ['0750', dir] });
   }
 
   async apply(files: readonly RenderedFile[]): Promise<readonly string[]> {
     const changed: string[] = [];
     for (const file of files) {
-      const existing = existsSync(file.path) ? readFileSync(file.path, 'utf8') : undefined;
-      if (existing === file.content) {
+      refuseMembersLinks(file.path);
+      if (readRegularFile(file.path)?.content === file.content) {
         continue;
       }
       await this.ensureParentDir(file);
-      const temp = `${file.path}.kobox-tmp`;
-      // born with the final mode: secrets (sasl_passwd) must never sit
-      // world-readable between write and the chmod below
-      writeFileSync(temp, file.content, { mode: parseInt(file.mode, 8) });
-      chmodSync(temp, parseInt(file.mode, 8)); // umask-proof
-      renameSync(temp, file.path);
-      await runOrThrow(this.runner, {
-        command: 'chown',
-        args: [`${file.owner}:${file.group}`, file.path],
-      });
-      await runOrThrow(this.runner, { command: 'chmod', args: [file.mode, file.path] });
+      await this.replace(file);
       changed.push(file.path);
     }
     return changed;
+  }
+
+  private async replace(file: RenderedFile): Promise<void> {
+    // a name nobody can prepare, created and never opened (wx): whatever a
+    // member left in the folder, this is a new file
+    const temp = join(
+      dirname(file.path),
+      `.${basename(file.path)}.${randomBytes(8).toString('hex')}.kobox-tmp`,
+    );
+    const mode = parseInt(file.mode, 8);
+    try {
+      // born with the final mode: secrets (sasl_passwd) must never sit
+      // world-readable between the write and the chmod
+      const fd = openSync(temp, 'wx', mode);
+      try {
+        writeFileSync(fd, file.content);
+        fchmodSync(fd, mode); // umask-proof
+      } finally {
+        closeSync(fd);
+      }
+      // -h, and before the rename: by its final name the member could have
+      // swapped it for a link already
+      await runOrThrow(this.runner, {
+        command: 'chown',
+        args: ['-h', `${file.owner}:${file.group}`, temp],
+      });
+      renameSync(temp, file.path);
+    } catch (error) {
+      rmSync(temp, { force: true });
+      throw error;
+    }
   }
 }

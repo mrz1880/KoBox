@@ -7,3 +7,7 @@ MaxAuthTries 4
 LoginGraceTime 30
 ClientAliveInterval 300
 ClientAliveCountMax 2
+Match Group kobox-sftp,!sudo
+    ForceCommand internal-sftp
+    DisableForwarding yes
+Match all

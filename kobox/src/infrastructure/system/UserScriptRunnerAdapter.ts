@@ -2,6 +2,7 @@ import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FinishedScriptArgs, UserScriptRunnerPort } from '../../domain/torrent/ports.js';
 import type { Username } from '../../domain/user/Username.js';
+import { asMember } from './asMember.js';
 import type { CommandRunner } from './CommandRunner.js';
 import { homeOf } from '../../domain/user/homeDirectory.js';
 import { FINISH_SCRIPTS_TREE } from '../../domain/torrent/memberTrees.js';
@@ -31,19 +32,14 @@ export class UserScriptRunnerAdapter implements UserScriptRunnerPort {
     }
     for (const script of scripts) {
       await this.runner
-        .run({
-          command: 'runuser',
-          args: [
-            '-u',
-            username.value,
-            '--',
-            join(scriptsDir, script),
+        .run(
+          asMember(username, join(scriptsDir, script), [
             args.basePath,
             args.directory,
             args.label,
             args.name,
-          ],
-        })
+          ]),
+        )
         .catch(() => undefined); // spawn failures are also best-effort
     }
   }

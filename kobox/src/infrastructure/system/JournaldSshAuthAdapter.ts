@@ -1,5 +1,6 @@
 import type { SshAuthLogPort } from '../../domain/security/ports.js';
 import type { Username } from '../../domain/user/Username.js';
+import { SSHD_IDENTIFIERS } from '../../domain/security/rendering.js';
 import type { CommandRunner } from './CommandRunner.js';
 
 // Pure count over journalctl JSONL output.
@@ -35,11 +36,12 @@ export class JournaldSshAuthAdapter implements SshAuthLogPort {
   async countAcceptedPublickey(username: Username, windowMinutes: number): Promise<number> {
     const result = await this.runner.run({
       command: 'journalctl',
-      // --identifier (not -u): matches the real sshd's syslog identifier AND
-      // fixture entries emitted via systemd-cat -t sshd
+      // any account logs under the identifier it wants, but _UID is the
+      // kernel's. Not the unit: journald looks it up after the fact, and logind
+      // has often moved the session out of ssh.service by then
       args: [
-        '--identifier',
-        'sshd',
+        ...SSHD_IDENTIFIERS.flatMap((identifier) => ['--identifier', identifier]),
+        '_UID=0',
         '--since',
         `-${String(windowMinutes)}min`,
         '--grep',

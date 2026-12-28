@@ -1,5 +1,5 @@
 import type { Dirent } from 'node:fs';
-import { readdir, stat } from 'node:fs/promises';
+import { readdir, realpath, stat } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { MediaPath } from '../../domain/media/MediaFile.js';
 import type { MediaEntry, MediaScanPort } from '../../domain/media/ports.js';
@@ -17,8 +17,17 @@ export class FsMediaScanner implements MediaScanPort {
   constructor(private readonly homeBase: string = HOME_BASE) {}
 
   async scan(username: Username): Promise<readonly MediaEntry[]> {
-    const root = WatchDir.root().completePath(join(this.homeBase, username.value));
+    const home = join(this.homeBase, username.value);
+    const root = WatchDir.root().completePath(home);
     const found: MediaEntry[] = [];
+    try {
+      // the folder itself, or one above it, may be the link
+      if ((await realpath(root)) !== WatchDir.root().completePath(await realpath(home))) {
+        return found;
+      }
+    } catch {
+      return found; // no downloads folder yet: nothing to list
+    }
     await this.walk(root, root, 0, found);
     return found;
   }

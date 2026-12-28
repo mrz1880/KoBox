@@ -1,3 +1,4 @@
+import { countFailure } from '../../domain/portal/policy.js';
 import type { LoginAttempt, LoginAttemptsPort } from '../../domain/portal/ports.js';
 import type { Username } from '../../domain/user/Username.js';
 
@@ -8,8 +9,9 @@ export class InMemoryLoginAttemptsRepository implements LoginAttemptsPort {
     return Promise.resolve(this.rows.get(username.value));
   }
 
-  save(attempt: LoginAttempt): Promise<void> {
-    this.rows.set(attempt.username.value, attempt);
+  recordFailure(username: Username, now: string): Promise<void> {
+    const soFar = this.rows.get(username.value)?.failures ?? 0;
+    this.rows.set(username.value, { username, ...countFailure(soFar, now) });
     return Promise.resolve();
   }
 

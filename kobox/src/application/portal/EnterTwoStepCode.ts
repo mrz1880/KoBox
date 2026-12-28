@@ -1,4 +1,3 @@
-import { isLocked } from '../../domain/portal/policy.js';
 import type {
   LoginAttemptsPort,
   PortalCredentialsPort,
@@ -6,7 +5,7 @@ import type {
   SessionTokenPort,
   TotpPort,
 } from '../../domain/portal/ports.js';
-import { recordLoginFailure } from './loginFailures.js';
+import { checkTwoStepCode } from './guesses.js';
 
 export interface EnterTwoStepCodeCommand {
   readonly token: string;
@@ -36,21 +35,16 @@ export class EnterTwoStepCode {
     if (session === undefined || !session.awaitingCode || session.expiresAt <= command.now) {
       return 'no-session';
     }
-    const attempt = await attempts.get(session.username);
-    if (isLocked(attempt?.lockedUntil, command.now)) {
-      return 'locked';
-    }
     const stored = await credentials.find(session.username);
     const twoStep = stored?.twoStep;
     if (stored === undefined || twoStep === undefined) {
       return 'no-session';
     }
-    const step = totp.stepOf(twoStep.secret, command.code, command.nowMs);
-    if (step === undefined || step <= (twoStep.lastStep ?? -1)) {
-      await recordLoginFailure(attempts, session.username, attempt?.failures ?? 0, command.now);
-      return 'wrong-code';
+    const check = await checkTwoStepCode({ attempts, totp }, { ...command, username: session.username, twoStep });
+    if (!check.ok) {
+      return check.reason;
     }
-    await credentials.save({ ...stored, twoStep: { ...twoStep, lastStep: step } }, command.now);
+    await credentials.save({ ...stored, twoStep: { ...twoStep, lastStep: check.step } }, command.now);
     await attempts.clear(session.username);
     await sessions.markCodeEntered(session.id);
     return 'accepted';

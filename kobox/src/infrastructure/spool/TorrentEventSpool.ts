@@ -2,20 +2,23 @@ import { randomBytes } from 'node:crypto';
 import {
   chmodSync,
   mkdirSync,
-  readFileSync,
   readdirSync,
   renameSync,
+  rmdirSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
 import type { CommandRunner } from '../system/CommandRunner.js';
+import { readRegularFile } from '../system/regularFile.js';
 
 // The unprivileged->root seam for rtorrent events. Users drop JSON files into
 // a 1733 spool (write-only for others, sticky); the root worker sweeps them
 // and derives the username from the FILE OWNER — a payload cannot impersonate
 // another user (the legacy world-writable .check_annoncers hole, closed).
+
+// An event is a few names and paths; a real one is under 20 kB.
+const MAX_EVENT_BYTES = 64 * 1024;
 
 export const DEFAULT_SPOOL_DIR = '/var/spool/kobox/events';
 
@@ -80,51 +83,58 @@ export class TorrentEventSpoolSweeper {
     return events;
   }
 
-  // Malformed files are removed (they will never parse); an owner that cannot
+  // Anything that is not an event is removed (it will never parse); an owner that cannot
   // be resolved is left in place so a transient getent failure retries next
   // sweep instead of silently dropping a legitimate event.
   private async consume(path: string): Promise<SpooledTorrentEvent | undefined> {
-    let uid: number;
-    let raw: unknown;
-    try {
-      uid = statSync(path).uid;
-      raw = JSON.parse(readFileSync(path, 'utf8'));
-      if (typeof raw !== 'object' || raw === null) {
-        throw new Error('event payload is not an object');
-      }
-    } catch {
-      rmSync(path, { force: true }); // unparseable: quarantine by removal
+    const file = readRegularFile(path, MAX_EVENT_BYTES);
+    const raw = file === undefined ? undefined : parsedObject(file.content);
+    if (file === undefined || raw === undefined) {
+      discard(path);
       return undefined;
     }
-    const username = await this.resolveUsername(uid);
+    const username = await this.resolveUsername(file.ownerUid);
     if (username === undefined) {
       return undefined; // keep the file for a later sweep
     }
     rmSync(path, { force: true });
     // file owner is authoritative — any username in the payload is discarded
-    return { username, payload: { ...(raw as Record<string, unknown>), username } };
+    return { username, payload: { ...raw, username } };
   }
 }
 
-// uid -> username through getent (argv only). Positive results are cached for
-// the process lifetime; negatives are NOT cached, so a transient failure does
-// not poison the resolver for a real user.
-export class GetentUsernameResolver {
-  private readonly cache = new Map<number, string>();
+function parsedObject(content: string): object | undefined {
+  try {
+    const value: unknown = JSON.parse(content);
+    return typeof value === 'object' && value !== null ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
+// Removes the entry itself: a link, never what it leads to; a folder only when
+// it is empty. One that cannot be removed stays, and is passed over again at the
+// next sweep: it must not stop the events of everybody else.
+function discard(path: string): void {
+  try {
+    rmSync(path, { force: true });
+  } catch {
+    try {
+      rmdirSync(path);
+    } catch {
+      return;
+    }
+  }
+}
+
+// uid -> username through getent (argv only), asked each time: a deleted
+// member's number is handed out again.
+export class GetentUsernameResolver {
   constructor(private readonly runner: CommandRunner) {}
 
   resolve: UsernameResolver = async (uid) => {
-    const cached = this.cache.get(uid);
-    if (cached !== undefined) {
-      return cached;
-    }
     const result = await this.runner.run({ command: 'getent', args: ['passwd', String(uid)] });
     const username = result.exitCode === 0 ? result.stdout.split(':')[0]?.trim() : undefined;
-    if (username === undefined || username === '') {
-      return undefined;
-    }
-    this.cache.set(uid, username);
-    return username;
+    return username === '' ? undefined : username;
   };
 }

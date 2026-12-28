@@ -117,6 +117,17 @@ describe('ResolveDynDns', () => {
     });
   });
 
+  it('should_keep_the_last_known_address_when_the_answer_is_a_private_one', async () => {
+    resolver.setAnswer('dyn.example.org', IpAddress.parse('203.0.113.9'));
+    await resolve.execute();
+    resolver.setAnswer('dyn.example.org', IpAddress.parse('10.0.0.7'));
+
+    const report = await resolve.execute();
+
+    expect(report.changed).toBe(0);
+    expect((await addresses.listAll())[0]?.ip.value).toBe('203.0.113.9');
+  });
+
   it('should_keep_the_last_known_address_when_resolution_fails', async () => {
     // a flapping dyndns must never evict a user (grace semantics)
     resolver.setAnswer('dyn.example.org', IpAddress.parse('203.0.113.9'));

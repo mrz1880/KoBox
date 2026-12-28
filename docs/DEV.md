@@ -65,8 +65,8 @@ L'E2E de la CI ne tourne que sur les pull requests : joue-le en local avant de p
 - **Quotas** : les filesystems du conteneur (overlay, tmpfs) ne supportent pas les quotas ext4.
   Sans `KOBOX_QUOTA_FS`, l'adapter Noop trace un warning explicite et le quota reste enregistré
   en DB. La validation réelle se fait sur VM (voir plus bas).
-- `docker/e2e-setup.sh` prépare le conteneur : sshd (chroot `Match Group kobox-sftp`, et la sonde
-  anti-verrouillage du pare-feu en a besoin), entrées `/etc/hosts` des fixtures.
+- `docker/e2e-setup.sh` prépare le conteneur : entrées `/etc/hosts` des fixtures, clés de l'hôte.
+  La sonde anti-verrouillage du pare-feu a besoin de sshd : la suite le démarre.
 - Le worker systemd du conteneur draine les jobs pendant l'E2E : pour observer des jobs
   `pending`, stoppe `kobox-worker` d'abord.
 
@@ -98,8 +98,8 @@ sous `/opt/pebble-test`. `NODE_EXTRA_CA_CERTS` fait accepter les fixtures auto-s
   anti-verrouillage (`iptables-restore`, sonde SSH sur `KOBOX_SSH_PORT`, rollback).
 - **fail2ban** n'est validé que par `fail2ban-client -t` : aucun ban pendant les suites. L'E2E
   d'installation l'active puis le redésactive en `afterAll`.
-- **Journal** : l'E2E sécurité inonde le journal via `systemd-cat -t sshd` ; l'adapter journald
-  matche l'identifier, pas l'unité, exactement pour ça.
+- **Journal** : l'E2E sécurité inonde le journal en root via `systemd-cat -t sshd-session` ;
+  l'adapter journald exige `_UID=0`, l'identifier étant au choix de n'importe quel compte.
 - **Installation** (`test/e2e/installation.e2e.test.ts`) rejoue `bootstrap/install.sh`.
   `kobox install` tourne en direct root, sans la queue (le worker n'existe pas encore), puis
   draine les jobs de rendu. Les `KOBOX_*` du moment de l'install sont figés dans

@@ -7,12 +7,14 @@ import {
 } from '../../domain/installation/rendering.js';
 import type { RutorrentProfilePort } from '../../domain/torrent/ports.js';
 import type { Username } from '../../domain/user/Username.js';
+import { asMember } from './asMember.js';
 import { runOrThrow, type CommandRunner } from './CommandRunner.js';
 
 // A member's ruTorrent profile folder belongs to the web server (php-fpm writes
 // their settings) and to the member's own group (their rTorrent leaves the
 // answers to ruTorrent's external checks there). Nobody else gets in: before
 // this, ruTorrent's default mask left these folders 0777.
+const AS_WEB_SERVER = ['runuser', '-u', WEB_SERVER_USER, '--'] as const;
 const PROFILE_SUBFOLDERS = ['settings', 'torrents', 'tmp'] as const;
 
 export class RutorrentProfileAdapter implements RutorrentProfilePort {
@@ -24,11 +26,14 @@ export class RutorrentProfileAdapter implements RutorrentProfilePort {
     const steps: readonly (readonly [string, ...string[]])[] = [
       // ruTorrent makes these three only when it creates the profile folder
       // itself, so a folder made ahead of it must come with them
-      ['install', '-d', '-o', WEB_SERVER_USER, '-g', group, '-m', '2770', dir,
-        ...PROFILE_SUBFOLDERS.map((sub) => `${dir}/${sub}`)],
-      ['chown', '-R', `${WEB_SERVER_USER}:${group}`, dir],
-      ['chmod', '-R', 'g+rwX,o-rwx', dir],
-      ['find', dir, '-type', 'd', '-exec', 'chmod', 'g+s', '{}', '+'],
+      ['install', '-d', '-o', WEB_SERVER_USER, '-g', group, '-m', '2770', dir],
+      // -h: the member may write in there, and a link of theirs would have root
+      // give away what it leads to
+      ['chown', '-Rh', `${WEB_SERVER_USER}:${group}`, dir],
+      // from here on as the web server, who owns it all and nothing else
+      [...AS_WEB_SERVER, 'mkdir', '-p', ...PROFILE_SUBFOLDERS.map((sub) => `${dir}/${sub}`)],
+      [...AS_WEB_SERVER, 'chmod', '-R', 'g+rwX,o-rwx', dir],
+      [...AS_WEB_SERVER, 'find', dir, '-type', 'd', '-exec', 'chmod', 'g+s', '{}', '+'],
     ];
     for (const [command, ...args] of steps) {
       await runOrThrow(this.runner, { command, args });
@@ -70,9 +75,9 @@ export class RutorrentProfileAdapter implements RutorrentProfilePort {
     if ((await this.runner.run({ command: 'test', args: ['-f', script] })).exitCode !== 0) {
       return;
     }
-    await runOrThrow(this.runner, {
-      command: 'runuser',
-      args: ['-u', username.value, '--', 'env', `REMOTE_USER=${username.value}`, 'php', script],
-    });
+    await runOrThrow(
+      this.runner,
+      asMember(username, 'env', [`REMOTE_USER=${username.value}`, 'php', script]),
+    );
   }
 }

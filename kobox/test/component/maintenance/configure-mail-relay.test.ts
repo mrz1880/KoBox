@@ -50,7 +50,8 @@ describe('ConfigureMailRelay', () => {
       smtp_sasl_auth_enable: 'yes',
       smtp_sasl_password_maps: 'hash:/etc/postfix/sasl_passwd',
       smtp_sasl_security_options: 'noanonymous',
-      smtp_tls_security_level: 'encrypt',
+      smtp_tls_security_level: 'secure',
+      smtp_tls_CAfile: '/etc/ssl/certs/ca-certificates.crt',
     });
     // the secret lives in the 0600 file only — never in a postconf argv
     expect(JSON.stringify(host.postconfSettings)).not.toContain('s3cret');

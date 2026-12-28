@@ -24,6 +24,7 @@ server {
     location = /internal/auth {
         internal;
         proxy_pass http://127.0.0.1:8190/internal/auth;
+        proxy_set_header X-Forwarded-For $remote_addr;
         proxy_pass_request_body off;
         proxy_set_header Content-Length "";
         proxy_set_header X-Original-URI $request_uri;
@@ -31,6 +32,7 @@ server {
     location = /internal/auth/rpc {
         internal;
         proxy_pass http://127.0.0.1:8190/internal/auth/rpc;
+        proxy_set_header X-Forwarded-For $remote_addr;
         proxy_pass_request_body off;
         proxy_set_header Content-Length "";
         proxy_set_header X-Original-URI $request_uri;
@@ -38,6 +40,7 @@ server {
     location = /internal/auth/admin {
         internal;
         proxy_pass http://127.0.0.1:8190/internal/auth/admin;
+        proxy_set_header X-Forwarded-For $remote_addr;
         proxy_pass_request_body off;
         proxy_set_header Content-Length "";
         proxy_set_header X-Original-URI $request_uri;
@@ -45,6 +48,7 @@ server {
     location = /internal/auth/session {
         internal;
         proxy_pass http://127.0.0.1:8190/internal/auth/session;
+        proxy_set_header X-Forwarded-For $remote_addr;
         proxy_pass_request_body off;
         proxy_set_header Content-Length "";
     }
@@ -101,6 +105,8 @@ server {
     # NanoMon host monitoring (localhost), admin-only through the portal
     location ~ ^/internal-media/([^/]+)/(.+)$ {
         internal;
+        disable_symlinks on from=/home/$1;
+        add_header X-Content-Type-Options nosniff always;
         alias /home/$1/rtorrent/complete/$2;
     }
 

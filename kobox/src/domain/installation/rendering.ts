@@ -256,11 +256,14 @@ export function renderPortalEnv(vars: ReadonlyMap<string, string>): RenderedFile
   };
 }
 
+// Every member who may sign in is in it; a suspended one is not.
+export const KOBOX_SFTP_GROUP = 'kobox-sftp';
+
 export const SSHD_DROPIN_PATH = '/etc/ssh/sshd_config.d/90-kobox.conf';
 
-// Hardening that can NEVER lock anyone out: root keeps key access, users keep
-// passwords (SFTP chroot parity with the legacy). A Port line is emitted only
-// when the operator moved SSH — the drop-in must not fight the stock config.
+// Hardening that can NEVER lock anyone out: root keeps key access, members keep
+// passwords, for SFTP only. A Port line is emitted only when the operator moved
+// SSH: the drop-in must not fight the stock config.
 export function renderSshdDropin(sshPort: number): RenderedFile {
   return {
     path: SSHD_DROPIN_PATH,
@@ -277,6 +280,14 @@ export function renderSshdDropin(sshPort: number): RenderedFile {
       'LoginGraceTime 30',
       'ClientAliveInterval 300',
       'ClientAliveCountMax 2',
+      // members transfer files and nothing else, password or key: no shell, no
+      // port forwarded to what listens on loopback. An operator's own account
+      // (sudo) keeps its shell.
+      `Match Group ${KOBOX_SFTP_GROUP},!sudo`,
+      '    ForceCommand internal-sftp',
+      '    DisableForwarding yes',
+      // ends the block: nothing read after this file falls into it
+      'Match all',
       '',
     ].join('\n'),
     mode: '0600',
@@ -438,6 +449,8 @@ export function renderNginxVhost(settings: NginxVhostSettings): RenderedFile {
       '    location = /internal/auth {',
       '        internal;',
       `        proxy_pass ${portal}/internal/auth;`,
+      // the visitor's address: the portal logs refusals with it, fail2ban bans it
+      '        proxy_set_header X-Forwarded-For $remote_addr;',
       '        proxy_pass_request_body off;',
       '        proxy_set_header Content-Length "";',
       '        proxy_set_header X-Original-URI $request_uri;',
@@ -445,6 +458,7 @@ export function renderNginxVhost(settings: NginxVhostSettings): RenderedFile {
       '    location = /internal/auth/rpc {',
       '        internal;',
       `        proxy_pass ${portal}/internal/auth/rpc;`,
+      '        proxy_set_header X-Forwarded-For $remote_addr;',
       '        proxy_pass_request_body off;',
       '        proxy_set_header Content-Length "";',
       '        proxy_set_header X-Original-URI $request_uri;',
@@ -452,6 +466,7 @@ export function renderNginxVhost(settings: NginxVhostSettings): RenderedFile {
       '    location = /internal/auth/admin {',
       '        internal;',
       `        proxy_pass ${portal}/internal/auth/admin;`,
+      '        proxy_set_header X-Forwarded-For $remote_addr;',
       '        proxy_pass_request_body off;',
       '        proxy_set_header Content-Length "";',
       '        proxy_set_header X-Original-URI $request_uri;',
@@ -460,6 +475,7 @@ export function renderNginxVhost(settings: NginxVhostSettings): RenderedFile {
       '    location = /internal/auth/session {',
       '        internal;',
       `        proxy_pass ${portal}/internal/auth/session;`,
+      '        proxy_set_header X-Forwarded-For $remote_addr;',
       '        proxy_pass_request_body off;',
       '        proxy_set_header Content-Length "";',
       '    }',
@@ -536,6 +552,10 @@ export function renderNginxVhost(settings: NginxVhostSettings): RenderedFile {
       // ever see it.
       '    location ~ ^/internal-media/([^/]+)/(.+)$ {',
       '        internal;',
+      // a member may put a link in their own downloads, and nginx reads every
+      // member's: below the homes, a link is never followed
+      `        disable_symlinks on from=${HOME_BASE}/$1;`,
+      '        add_header X-Content-Type-Options nosniff always;',
       `        alias ${WatchDir.root().completePath(`${HOME_BASE}/$1`)}/$2;`,
       '    }',
       '',

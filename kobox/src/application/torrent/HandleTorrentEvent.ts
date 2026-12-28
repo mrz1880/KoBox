@@ -171,7 +171,7 @@ export class HandleTorrentEvent {
         : instance.torrentsFolderFor(command.torrentFile, home);
     try {
       if (command.torrentFile !== undefined && folder !== undefined) {
-        await this.deps.filing.file(command.torrentFile, folder);
+        await this.deps.filing.file(command.username, command.torrentFile, folder);
       }
       await this.deps.fileIndex.refresh(command.username);
     }
@@ -200,7 +200,11 @@ export class HandleTorrentEvent {
       if (existing === undefined) {
         return;
       }
-      await this.deps.recycler.replicate(existing.tree, command.directory, instance.recycling);
+      await this.deps.recycler.replicate(
+        existing,
+        { username: command.username, directory: command.directory },
+        instance.recycling,
+      );
     }
     // Stryker disable next-line BlockStatement: the return is the last statement of the method, so an empty catch behaves identically
     catch {

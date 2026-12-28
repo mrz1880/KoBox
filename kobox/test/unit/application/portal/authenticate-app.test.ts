@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { AuthenticateApp } from '../../../../src/application/portal/AuthenticateApp.js';
 import { AppTokenName } from '../../../../src/domain/portal/AppTokenName.js';
-import { MAX_LOGIN_FAILURES } from '../../../../src/domain/portal/policy.js';
 import type { PortalCredentials } from '../../../../src/domain/portal/ports.js';
 import { HashedPassword } from '../../../../src/domain/user/HashedPassword.js';
 import { Username } from '../../../../src/domain/user/Username.js';
 import { InMemoryAppTokenRepository } from '../../../../src/infrastructure/persistence/InMemoryAppTokenRepository.js';
-import { InMemoryLoginAttemptsRepository } from '../../../../src/infrastructure/persistence/InMemoryLoginAttemptsRepository.js';
 import { InMemoryPortalCredentialsRepository } from '../../../../src/infrastructure/persistence/InMemoryPortalCredentialsRepository.js';
+import { InMemoryUserRepository } from '../../../../src/infrastructure/persistence/InMemoryUserRepository.js';
 import { FakeSessionTokens } from '../../../../src/infrastructure/system/fakes/FakeSessionTokens.js';
+import { UserBuilder } from '../../../builders/UserBuilder.js';
 
 const NOW = '2026-08-17 10:00:00';
 const alice = Username.parse('alice');
@@ -20,7 +20,8 @@ async function world(
   options: { noToken?: boolean } = {},
 ) {
   const credentials = new InMemoryPortalCredentialsRepository();
-  const attempts = new InMemoryLoginAttemptsRepository();
+  const users = new InMemoryUserRepository();
+  await users.save(new UserBuilder().withUsername('alice').build());
   const tokens = new FakeSessionTokens();
   const appTokens = new InMemoryAppTokenRepository();
   await credentials.save(
@@ -35,8 +36,8 @@ async function world(
       issuedAt: NOW,
     });
   }
-  const useCase = new AuthenticateApp({ credentials, appTokens, attempts, tokens, clock: () => NOW });
-  return { useCase, attempts, credentials, appTokens, tokens };
+  const useCase = new AuthenticateApp({ users, credentials, appTokens, tokens, clock: () => NOW });
+  return { useCase, users, credentials, appTokens, tokens };
 }
 
 describe('AuthenticateApp', () => {
@@ -45,15 +46,26 @@ describe('AuthenticateApp', () => {
 
     const app = await useCase.execute({ username: 'alice', token: TOKEN });
 
-    expect(app?.username.value).toBe('alice');
-    expect(app?.role).toBe('user');
+    expect(app).toEqual({ ok: true, username: alice });
   });
 
-  it('should_refuse_a_wrong_token_and_count_it', async () => {
-    const { useCase, attempts } = await world();
+  it('should_refuse_a_wrong_token', async () => {
+    const { useCase } = await world();
 
-    expect(await useCase.execute({ username: 'alice', token: 'b'.repeat(64) })).toBeUndefined();
-    expect((await attempts.get(alice))?.failures).toBe(1);
+    expect(await useCase.execute({ username: 'alice', token: 'b'.repeat(64) })).toEqual({
+      ok: false,
+      reason: 'unknown-token',
+    });
+  });
+
+  it('should_refuse_a_suspended_member_until_they_are_resumed', async () => {
+    const { useCase, users } = await world();
+    const { user } = new UserBuilder().withUsername('alice').build().suspend();
+    await users.save(user);
+    expect(await useCase.execute({ username: 'alice', token: TOKEN })).toEqual({ ok: false, reason: 'not-now' });
+
+    await users.save(user.resume().user);
+    expect((await useCase.execute({ username: 'alice', token: TOKEN })).ok).toBe(true);
   });
 
   it('should_refuse_a_member_who_never_issued_one', async () => {
@@ -61,52 +73,28 @@ describe('AuthenticateApp', () => {
     // from a wrong one by anything the caller can see
     const { useCase } = await world({}, { noToken: true });
 
-    expect(await useCase.execute({ username: 'alice', token: TOKEN })).toBeUndefined();
+    expect(await useCase.execute({ username: 'alice', token: TOKEN })).toEqual({ ok: false, reason: 'unknown-token' });
   });
 
   it('should_refuse_a_member_still_on_a_temporary_password', async () => {
     // they have not proven who they are yet — the same rule the browser gets
     const { useCase } = await world({ mustChangePassword: true });
 
-    expect(await useCase.execute({ username: 'alice', token: TOKEN })).toBeUndefined();
+    expect(await useCase.execute({ username: 'alice', token: TOKEN })).toEqual({ ok: false, reason: 'not-now' });
   });
 
-  it('should_stop_answering_once_the_account_is_locked_out', async () => {
-    // the same lockout as the login form: this endpoint must not be the
-    // unrated way onto the same accounts
-    const { useCase, attempts } = await world();
-    for (let i = 0; i < MAX_LOGIN_FAILURES; i += 1) {
-      await useCase.execute({ username: 'alice', token: 'b'.repeat(64) });
-    }
+  it('should_tell_a_value_that_was_never_a_token_from_a_wrong_one', async () => {
+    const { useCase } = await world();
 
-    // even the RIGHT token is refused while the lock stands
-    expect(await useCase.execute({ username: 'alice', token: TOKEN })).toBeUndefined();
-    expect((await attempts.get(alice))?.lockedUntil).toBeDefined();
-  });
-
-  it('should_clear_the_count_once_a_machine_gets_in', async () => {
-    const { useCase, attempts } = await world();
-    await useCase.execute({ username: 'alice', token: 'b'.repeat(64) });
-
-    await useCase.execute({ username: 'alice', token: TOKEN });
-
-    expect(await attempts.get(alice)).toBeUndefined();
-  });
-
-  it('should_refuse_a_malformed_username_or_token_without_touching_storage', async () => {
-    const { useCase, attempts } = await world();
-
-    expect(await useCase.execute({ username: '../root', token: TOKEN })).toBeUndefined();
-    expect(await useCase.execute({ username: 'alice', token: 'too-short' })).toBeUndefined();
-    // a value that was never a token is not a failed attempt against the account
-    expect(await attempts.get(alice)).toBeUndefined();
+    expect(await useCase.execute({ username: '../root', token: TOKEN })).toEqual({ ok: false, reason: 'malformed' });
+    expect(await useCase.execute({ username: 'alice', token: 'too-short' })).toEqual({ ok: false, reason: 'malformed' });
   });
 
   it('should_refuse_a_token_presented_under_another_member_name', async () => {
     const { useCase, credentials } = await world();
     await credentials.save({ username: Username.parse('bob'), passwordHash: HASH, role: 'user' }, NOW);
 
-    expect(await useCase.execute({ username: 'bob', token: TOKEN })).toBeUndefined();
+    expect(await useCase.execute({ username: 'bob', token: TOKEN })).toEqual({ ok: false, reason: 'unknown-token' });
   });
 
   it('should_note_when_a_token_served_and_not_again_within_the_hour', async () => {

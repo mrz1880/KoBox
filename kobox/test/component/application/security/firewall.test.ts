@@ -96,6 +96,24 @@ describe('ApplyFirewall', () => {
     );
   });
 
+  it('should_let_the_portal_account_reach_the_control_ports_once_it_exists', async () => {
+    identity.portalAccountUid = 990;
+
+    await useCase.execute();
+
+    expect(firewall.applied.at(-1)?.content).toContain('-A kobox-scgi -m owner --uid-owner 990 -j RETURN');
+  });
+
+  it('should_not_trust_a_private_address_an_older_release_recorded', async () => {
+    await repo.save(aUser().build());
+    identity.setUid('alice', 1001);
+    await addresses.add(Username.parse('alice'), IpAddress.parse('10.0.0.7'));
+
+    await useCase.execute();
+
+    expect(firewall.applied.at(-1)?.content).not.toContain('10.0.0.7');
+  });
+
   it('should_notify_only_when_rules_actually_changed', async () => {
     await repo.save(aUser().build());
     identity.setUid('alice', 1001);

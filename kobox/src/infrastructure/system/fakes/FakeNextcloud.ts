@@ -110,6 +110,17 @@ export class FakeNextcloud implements NextcloudPort {
     return Promise.resolve();
   }
 
+  readonly disabledUsers = new Set<string>();
+
+  setUserEnabled(username: Username, enabled: boolean): Promise<void> {
+    if (enabled) {
+      this.disabledUsers.delete(username.value);
+    } else {
+      this.disabledUsers.add(username.value);
+    }
+    return Promise.resolve();
+  }
+
   setAdmin(username: Username, admin: boolean): Promise<void> {
     // occ group:adduser fails on an account Nextcloud does not know
     if (!this.users.includes(username.value)) {

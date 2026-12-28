@@ -50,6 +50,16 @@ describe('SmbpasswdLogin', () => {
     expect(runner.calls.at(-1)).toEqual({ command: 'smbpasswd', args: ['-x', 'alice'] });
   });
 
+  it('should_disable_the_share_account_on_suspension_and_enable_it_on_resume', async () => {
+    const runner = new SambaRunner(['alice']);
+    const login = new SmbpasswdLogin(runner);
+
+    await login.suspend(alice);
+    expect(runner.calls.at(-1)).toEqual({ command: 'smbpasswd', args: ['-d', 'alice'] });
+    await login.resume(alice);
+    expect(runner.calls.at(-1)).toEqual({ command: 'smbpasswd', args: ['-e', 'alice'] });
+  });
+
   it('should_take_a_share_account_that_is_already_gone_as_deleted', async () => {
     const runner = new SambaRunner(['alicia']);
 

@@ -60,6 +60,7 @@ function buildImporter(): { importer: ImportFromMysb; queue: SqliteJobQueue; out
     services: new FakeServiceControl(),
     notifications,
     sessions: new SqlitePortalSessionRepository(db),
+    logins: [],
   });
   const addresses = new SqliteUserAddressRepository(db);
   const queue = new SqliteJobQueue(db);

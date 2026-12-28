@@ -7,6 +7,8 @@ import type {
 import type { ManagedFilesPort } from '../../domain/shared/files.js';
 
 const SASL_PASSWD = '/etc/postfix/sasl_passwd';
+// Debian's own bundle of authorities
+const CA_BUNDLE = '/etc/ssl/certs/ca-certificates.crt';
 // same shell-safe FQDN shape the tracker/dyndns contracts enforce
 const RELAY_LABEL = '[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?';
 const RELAY_HOST_PATTERN = new RegExp(`^${RELAY_LABEL}(\\.${RELAY_LABEL})+$`, 'i');
@@ -71,7 +73,10 @@ export class ConfigureMailRelay {
       smtp_sasl_auth_enable: 'yes',
       smtp_sasl_password_maps: `hash:${SASL_PASSWD}`,
       smtp_sasl_security_options: 'noanonymous',
-      smtp_tls_security_level: 'encrypt',
+      // `encrypt` takes any certificate: `secure` wants one for the relay's own
+      // name before it hands over the password
+      smtp_tls_security_level: 'secure',
+      smtp_tls_CAfile: CA_BUNDLE,
     });
     await this.deps.systemd.reloadOrRestart('postfix');
   }

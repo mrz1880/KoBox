@@ -1,4 +1,5 @@
 import { eq } from 'drizzle-orm';
+import { countFailure } from '../../domain/portal/policy.js';
 import type { LoginAttempt, LoginAttemptsPort } from '../../domain/portal/ports.js';
 import { Username } from '../../domain/user/Username.js';
 import type { KoboxDatabase } from './db.js';
@@ -23,19 +24,24 @@ export class SqliteLoginAttemptsRepository implements LoginAttemptsPort {
     });
   }
 
-  save(attempt: LoginAttempt): Promise<void> {
-    this.db.orm
-      .insert(loginAttempts)
-      .values({
-        username: attempt.username.value,
-        failures: attempt.failures,
-        lockedUntil: attempt.lockedUntil ?? null,
-      })
-      .onConflictDoUpdate({
-        target: loginAttempts.username,
-        set: { failures: attempt.failures, lockedUntil: attempt.lockedUntil ?? null },
-      })
-      .run();
+  // the write lock is taken before the count is read, so no other process
+  // counts from the same one
+  recordFailure(username: Username, now: string): Promise<void> {
+    this.db.orm.transaction(
+      (tx) => {
+        const row = tx
+          .select({ failures: loginAttempts.failures })
+          .from(loginAttempts)
+          .where(eq(loginAttempts.username, username.value))
+          .get();
+        const { failures, lockedUntil = null } = countFailure(row?.failures ?? 0, now);
+        tx.insert(loginAttempts)
+          .values({ username: username.value, failures, lockedUntil })
+          .onConflictDoUpdate({ target: loginAttempts.username, set: { failures, lockedUntil } })
+          .run();
+      },
+      { behavior: 'immediate' },
+    );
     return Promise.resolve();
   }
 

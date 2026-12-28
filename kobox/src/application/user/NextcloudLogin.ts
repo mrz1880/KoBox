@@ -35,4 +35,12 @@ export class NextcloudLogin implements ServiceLoginPort {
   async remove(username: Username): Promise<void> {
     await this.deps.nextcloud.deleteUser(username);
   }
+
+  async suspend(username: Username): Promise<void> {
+    await this.deps.nextcloud.setUserEnabled(username, false);
+  }
+
+  async resume(username: Username): Promise<void> {
+    await this.deps.nextcloud.setUserEnabled(username, true);
+  }
 }

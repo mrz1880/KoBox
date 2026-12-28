@@ -185,6 +185,7 @@ import type {
   NotificationPort,
   PasswordHasherPort,
   ServiceLoginPort,
+  MemberRecordsPort,
   AuthorizedKeysPort,
   DiskUsageRepository,
   QuotaGaugePort,
@@ -230,6 +231,7 @@ export interface UseCaseDeps {
   readonly hasher: PasswordHasherPort;
   // every service keeping its own copy of a member's password
   readonly logins: readonly ServiceLoginPort[];
+  readonly records: MemberRecordsPort;
   readonly links: PasswordLinkRepository;
   readonly clock: () => string;
 }

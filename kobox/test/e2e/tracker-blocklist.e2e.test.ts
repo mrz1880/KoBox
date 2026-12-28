@@ -96,13 +96,18 @@ function unitProperty(name: string): string {
   return sh('systemctl', ['show', '-p', name, '--value', `rtorrent-${USER}`]).trim();
 }
 
-function generateCert(cn: string, san: string): { key: Buffer; cert: Buffer } {
+function generateCert(
+  cn: string,
+  san: string,
+  extensions: readonly string[] = [],
+): { key: Buffer; cert: Buffer } {
   const keyPath = join(fixtureDir, `${cn}.key`);
   const certPath = join(fixtureDir, `${cn}.pem`);
   execFileSync('openssl', [
     'req', '-x509', '-newkey', 'rsa:2048', '-nodes',
     '-keyout', keyPath, '-out', certPath, '-days', '30',
     '-subj', `/CN=${cn}`, '-addext', `subjectAltName=${san}`,
+    ...extensions.flatMap((extension) => ['-addext', extension]),
   ], { stdio: 'ignore' });
   return { key: readFileSync(keyPath), cert: readFileSync(certPath) };
 }
@@ -117,7 +122,10 @@ describe.skipIf(!onDebianAsRoot)('E2E: tracker discovery, certs, whitelist and b
     sh('bash', ['docker/e2e-setup.sh'], { env: process.env });
 
     // local TLS "tracker" answering openssl s_client on 127.0.0.2:8443
-    const trackerKeys = generateCert(TRACKER_HOST, `DNS:${TRACKER_HOST}`);
+    const trackerKeys = generateCert(TRACKER_HOST, `DNS:${TRACKER_HOST}`, [
+      // openssl's default is an authority, which the box refuses to trust
+      'basicConstraints=critical,CA:FALSE',
+    ]);
     trackerTls = createTlsServer({ key: trackerKeys.key, cert: trackerKeys.cert });
     await new Promise<void>((resolve) => trackerTls?.listen(TRACKER_TLS_PORT, FIXTURE_IP, resolve));
 

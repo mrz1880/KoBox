@@ -4,6 +4,7 @@ import type {
   CommandResult,
   CommandRunner,
 } from '../../../../src/infrastructure/system/CommandRunner.js';
+import { Username } from '../../../../src/domain/user/Username.js';
 import { MvTorrentFiling } from '../../../../src/infrastructure/system/MvTorrentFiling.js';
 
 class RecordingRunner implements CommandRunner {
@@ -20,13 +21,14 @@ describe('MvTorrentFiling', () => {
     const runner = new RecordingRunner();
 
     await new MvTorrentFiling(runner).file(
+      Username.parse('alice'),
       '/home/alice/rtorrent/watch/films/-x.torrent',
       '/home/alice/rtorrent/torrents/films',
     );
 
     // `--` so a file named like an option stays a file name
     expect(runner.calls.map((call) => [call.command, ...call.args])).toEqual([
-      ['mv', '-n', '--', '/home/alice/rtorrent/watch/films/-x.torrent', '/home/alice/rtorrent/torrents/films/'],
+      ['runuser', '-u', 'alice', '--', 'mv', '-n', '--', '/home/alice/rtorrent/watch/films/-x.torrent', '/home/alice/rtorrent/torrents/films/'],
     ]);
   });
 });

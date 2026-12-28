@@ -31,4 +31,16 @@ export class WhenInstalled implements ServiceLoginPort {
       await this.login.remove(username);
     }
   }
+
+  async suspend(username: Username): Promise<void> {
+    if (await componentIsInstalled(this.components, this.component)) {
+      await this.login.suspend(username);
+    }
+  }
+
+  async resume(username: Username): Promise<void> {
+    if (await componentIsInstalled(this.components, this.component)) {
+      await this.login.resume(username);
+    }
+  }
 }

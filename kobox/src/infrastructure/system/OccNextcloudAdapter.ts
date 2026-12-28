@@ -157,6 +157,17 @@ export class OccNextcloudAdapter implements NextcloudPort, FileIndexPort {
     await runOrThrow(this.runner, this.occ(['user:delete', username.value]));
   }
 
+  // a disabled account keeps its files and shares, and nothing signs in to it
+  async setUserEnabled(username: Username, enabled: boolean): Promise<void> {
+    if (!(await this.hasUser(username))) {
+      return;
+    }
+    await runOrThrow(
+      this.runner,
+      this.occ([enabled ? 'user:enable' : 'user:disable', username.value]),
+    );
+  }
+
   async setAdmin(username: Username, admin: boolean): Promise<void> {
     await runOrThrow(
       this.runner,

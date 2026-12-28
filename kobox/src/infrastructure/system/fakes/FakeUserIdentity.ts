@@ -13,6 +13,13 @@ export class FakeUserIdentity implements UserIdentityPort {
     this.uids.delete(username);
   }
 
+  // unset until a test installs the portal
+  portalAccountUid: number | undefined;
+
+  portalUid(): Promise<number | undefined> {
+    return Promise.resolve(this.portalAccountUid);
+  }
+
   uidOf(username: Username): Promise<number | undefined> {
     return Promise.resolve(this.uids.get(username.value));
   }

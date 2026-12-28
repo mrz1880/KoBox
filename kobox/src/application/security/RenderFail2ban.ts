@@ -23,7 +23,9 @@ export class RenderFail2ban {
 
   async execute(): Promise<Fail2banReport> {
     const { addresses, files, reload, settings } = this.deps;
-    const userIps = (await addresses.listAll()).map((address) => address.ip);
+    const userIps = (await addresses.listAll())
+      .map((address) => address.ip)
+      .filter((ip) => ip.isPublic);
 
     const changedFiles = await files.apply([
       renderFail2banJails(userIps, {

@@ -79,7 +79,7 @@ describe('renderPortalLoginFilter', () => {
   it('should_match_the_portal_login_failed_line_from_the_journal', () => {
     const file = renderPortalLoginFilter();
     expect(file.path).toBe('/etc/fail2ban/filter.d/kobox-portal.conf');
-    expect(file.content).toContain('journalmatch = SYSLOG_IDENTIFIER=kobox-portal');
+    expect(file.content).toContain('journalmatch = _SYSTEMD_UNIT=kobox-portal.service');
     expectGolden('filter.kobox-portal.conf.golden', file.content);
   });
 
@@ -95,7 +95,9 @@ describe('renderPublickeyFloodFilter', () => {
   it('should_match_accepted_publickey_lines_from_the_journal', () => {
     const file = renderPublickeyFloodFilter();
     expect(file.path).toBe('/etc/fail2ban/filter.d/kobox-publickey-flood.conf');
-    expect(file.content).toContain('journalmatch = _SYSTEMD_UNIT=ssh.service + _COMM=sshd');
+    expect(file.content).toContain(
+      'journalmatch = SYSLOG_IDENTIFIER=sshd _UID=0 + SYSLOG_IDENTIFIER=sshd-session _UID=0',
+    );
     expectGolden('filter.kobox-publickey-flood.conf.golden', file.content);
   });
 
@@ -103,10 +105,13 @@ describe('renderPublickeyFloodFilter', () => {
     const failregex = /^failregex = (.+)$/m.exec(renderPublickeyFloodFilter().content)?.[1];
     expect(failregex).toBeDefined();
     const pattern = new RegExp(String(failregex).replace('<HOST>', '(?<host>\\S+)'));
-    const line =
-      'Accepted publickey for user-h from 203.0.113.55 port 51234 ssh2: RSA SHA256:abcdef';
-    expect(pattern.exec(line)?.groups?.host).toBe('203.0.113.55');
-    expect(pattern.test('Failed password for root from 203.0.113.55 port 22 ssh2')).toBe(false);
+    // fail2ban puts the host and the program in front of the message; OpenSSH 10
+    // signs as sshd-session
+    for (const program of ['sshd', 'sshd-session']) {
+      const line = `box ${program}[4242]: Accepted publickey for user-h from 203.0.113.55 port 51234 ssh2: RSA SHA256:abcdef`;
+      expect(pattern.exec(line)?.groups?.host, program).toBe('203.0.113.55');
+    }
+    expect(pattern.test('box sshd[4242]: Failed password for root from 203.0.113.55 port 22 ssh2')).toBe(false);
   });
 });
 

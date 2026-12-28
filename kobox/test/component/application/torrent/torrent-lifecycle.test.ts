@@ -78,8 +78,12 @@ interface Context {
 class FakeContentRecycler implements ContentRecyclerPort {
   readonly replications: { source: string; targetDir: string; mode: string }[] = [];
 
-  replicate(source: string, targetDir: string, mode: RecyclingMode): Promise<void> {
-    this.replications.push({ source, targetDir, mode: mode.value });
+  replicate(
+    source: { readonly tree: string },
+    target: { readonly directory: string },
+    mode: RecyclingMode,
+  ): Promise<void> {
+    this.replications.push({ source: source.tree, targetDir: target.directory, mode: mode.value });
     return Promise.resolve();
   }
 }

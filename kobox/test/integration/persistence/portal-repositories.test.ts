@@ -219,11 +219,12 @@ describe('SqliteLoginAttemptsRepository', () => {
     expect(await repo.get(ALICE)).toBeUndefined();
   });
 
-  it('should_upsert_attempt_state', async () => {
+  it('should_count_each_failure_and_lock_at_the_limit', async () => {
     const repo = new SqliteLoginAttemptsRepository(db);
 
-    await repo.save({ username: ALICE, failures: 1 });
-    await repo.save({ username: ALICE, failures: 5, lockedUntil: '2026-07-25 10:15:00' });
+    await repo.recordFailure(ALICE, '2026-07-25 10:00:00');
+    expect(await repo.get(ALICE)).toEqual({ username: ALICE, failures: 1 });
+    await Promise.all(Array.from({ length: 4 }, () => repo.recordFailure(ALICE, '2026-07-25 10:00:00')));
     const attempt = await repo.get(ALICE);
 
     expect(attempt?.failures).toBe(5);
@@ -233,7 +234,7 @@ describe('SqliteLoginAttemptsRepository', () => {
   it('should_clear_attempt_state', async () => {
     const repo = new SqliteLoginAttemptsRepository(db);
 
-    await repo.save({ username: ALICE, failures: 3 });
+    await repo.recordFailure(ALICE, '2026-07-25 10:00:00');
     await repo.clear(ALICE);
 
     expect(await repo.get(ALICE)).toBeUndefined();

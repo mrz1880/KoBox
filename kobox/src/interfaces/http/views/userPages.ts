@@ -360,6 +360,13 @@ ${facts.hasTwoStep
   <label for="stop-code">${viewer.t('Current code from your app')}</label>
   <input id="stop-code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required>
   <button type="submit" class="ghost">${viewer.t('Turn it off')}</button>
+</form>
+<form class="card" method="post" action="/access/two-step/start">
+  <input type="hidden" name="_csrf" value="${viewer.csrfToken}">
+  <p class="muted">${viewer.t('New phone or new app? Confirm with the current one, then set up the other.')}</p>
+  <label for="replace-code">${viewer.t('Current code from your app')}</label>
+  <input id="replace-code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required>
+  <button type="submit" class="ghost">${viewer.t('Set up another app')}</button>
 </form>`
     : html`<form class="inline" method="post" action="/access/two-step/start">
   <input type="hidden" name="_csrf" value="${viewer.csrfToken}">
@@ -585,7 +592,7 @@ export function filesPage(viewer: Viewer, facts: FileAccessFacts): string {
 ${facts.nextcloudInstalled ? nextcloud : html``}
 <div class="choice">
   <h3>SFTP</h3>
-  <p>${viewer.t('For FileZilla, Cyberduck or rsync, and for large transfers.')}</p>
+  <p>${viewer.t('For FileZilla or Cyberduck, and for large transfers.')}</p>
   <p class="mono">sftp://${facts.username}@${facts.sftpHost}</p>
 </div>
 <div class="choice">

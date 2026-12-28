@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -48,7 +48,7 @@ class ScriptedRunner implements CommandRunner {
   }
 
   rsyncs(): CommandRequest[] {
-    return this.calls.filter((call) => call.command === 'rsync');
+    return this.calls.filter((call) => call.command === 'rsync' || call.args.includes('rsync'));
   }
 }
 
@@ -88,6 +88,35 @@ describe('RsyncOverSshTransfer', () => {
     await transfer(runner);
 
     expect(runner.rsyncs().filter((call) => call.args.includes(source.value))).toHaveLength(1);
+  });
+
+  it('should_read_the_file_as_the_member_with_a_copy_of_the_identity_only_they_can_open', async () => {
+    const scratch = mkdtempSync(join(tmpdir(), 'kobox-test-'));
+    const recorded = mkdtempSync(join(tmpdir(), 'kobox-test-'));
+    writeFileSync(join(recorded, 'alice.known_hosts'), 'nas.example.org ssh-ed25519 AAAA\n');
+    const seen: string[] = [];
+    const runner = new ScriptedRunner();
+    const run = runner.run.bind(runner);
+    runner.run = (request) => {
+      const copy = /UserKnownHostsFile=(\S+)/.exec(request.args.join(' '))?.[1];
+      if (request.command === 'runuser' && copy !== undefined) {
+        seen.push(readFileSync(copy, 'utf8'));
+      }
+      return run(request);
+    };
+
+    await new RsyncOverSshTransfer(runner, recorded, scratch).send({
+      destination,
+      password,
+      source,
+      remoteFolder: '/volume1/torrents/Films',
+    });
+
+    expect(runner.rsyncs().at(-1)).toMatchObject({ command: 'runuser' });
+    expect(runner.rsyncs().at(-1)?.args.slice(0, 4)).toEqual(['-u', 'alice', '--', 'rsync']);
+    expect(seen).toEqual(['nas.example.org ssh-ed25519 AAAA\n']);
+    expect(runner.calls.find((call) => call.command === 'chown')?.args.slice(0, 2)).toEqual(['-R', 'root:alice']);
+    expect(readdirSync(scratch)).toEqual([]);
   });
 
   it('should_make_the_remote_folders_with_rsync_alone_before_it_copies', async () => {
@@ -158,9 +187,10 @@ describe('RsyncOverSshTransfer', () => {
       command: 'mkdir',
       args: ['-p', '-m', '0700', '/var/lib/kobox/sync'],
     });
-    for (const call of runner.rsyncs()) {
-      expect(call.args.join(' ')).toContain('StrictHostKeyChecking=accept-new');
-    }
+    const [folders, file] = runner.rsyncs();
+    expect(folders?.args.join(' ')).toContain('StrictHostKeyChecking=accept-new');
+    // by then the identity is recorded: the copy accepts that one alone
+    expect(file?.args.join(' ')).toContain('StrictHostKeyChecking=yes');
   });
 
   it('should_say_what_to_do_when_the_machine_presents_another_identity_than_the_recorded_one', async () => {
@@ -187,11 +217,7 @@ describe('RsyncOverSshTransfer', () => {
 
   it('should_report_what_rsync_said_when_it_could_not_finish', async () => {
     const runner = new ScriptedRunner();
-    runner.onCommand(
-      'rsync',
-      {},
-      { exitCode: 12, stderr: 'rsync: connection unexpectedly closed' },
-    );
+    runner.onCommand('runuser', { exitCode: 12, stderr: 'rsync: connection unexpectedly closed' });
 
     const outcome = await transfer(runner);
 

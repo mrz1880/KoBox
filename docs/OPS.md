@@ -134,7 +134,10 @@ Direct root command, the same path as the Mail relay page: it stores the relay
 with its password sealed by the host key (so the page shows the relay in use and
 the box can re-apply it), then writes `/etc/postfix/sasl_passwd` (0600) +
 `postmap`, sets `relayhost`/SASL/TLS via `postconf` and reloads Postfix. The
-password never travels in a job.
+password never travels in a job. Postfix hands it over only to a relay whose
+certificate a public authority signed for that very host name; otherwise the
+mails wait in `mailq` with the reason. A relay saved before 2026-12-28 keeps
+accepting any certificate until it is saved again.
 
 ## Let's Encrypt
 
@@ -701,8 +704,9 @@ config therefore costs the member a token, not their account.
 > opened the portal, SFTP and the VPN. The token is revocable on its own and
 > grants nothing but this.
 
-Failed attempts count against the **same lockout as the login form** — a second
-door onto the same accounts must not have a weaker threshold. A member still on
+A wrong token never touches the sign-in lockout: it cannot be guessed, and
+counting it would let anyone lock a member out. Each one logs the line the
+`kobox-portal` fail2ban jail counts. A suspended member's token is refused. A member still on
 a temporary password is refused here too, until they have set their own.
 
 ## Sending finished downloads to a member's own machine
@@ -959,8 +963,8 @@ mutation enqueues a typed job the root worker executes.
   opaque cookie token (`kobox_session`, HttpOnly/Secure/SameSite=Lax), 7-day
   TTL, purged hourly. Suspending or deleting a user kills their live sessions.
 - **Lockout & fail2ban**: 5 failed logins → 15-minute in-app lock
-  (`login_attempts`); each failure logs one line to the journal under
-  `SyslogIdentifier=kobox-portal`, which the `kobox-portal` fail2ban jail bans on
+  (`login_attempts`); each failure logs one line to the journal of
+  `kobox-portal.service`, which the `kobox-portal` fail2ban jail bans on
   (10 in 10 min).
 - **Shared database**: the portal reads/writes the same SQLite as the root
   worker. `/var/lib/kobox` is `2770 root:kobox-portal` (setgid) and both units
@@ -1018,6 +1022,9 @@ trusted for every port, as on MySB.
   changes on its own is declared as a dynamic hostname, looked up every five
   minutes. The page shows only the member's own list. Administrators manage
   every member's addresses and hostnames in **Network and security**.
+- A member's account opens file transfer (SFTP) and nothing else: no shell, no
+  rsync, no port forwarding. Root and the accounts in the `sudo` group keep
+  their shell.
 - While no address is declared at all, SSH stays open to everyone: a fresh box
   must not shut out whoever is installing it.
 - Locked out of SSH because your address changed: sign in to the portal (the
@@ -1037,9 +1044,12 @@ Every member holds a host number for life, handed out when the account is
 created: their client is `10.0.0.N`, `10.0.1.N` or `10.0.2.N` depending on the
 tunnel, pinned by a `client-config-dir` file per tunnel (the servers run with
 `ccd-exclusive`, so a certificate with no address is refused). Their home is
-exported read-write to those three addresses only, `all_squash` to their own
-uid and gid. The firewall accepts NFS (rpcbind 111, nfsd 2049, mountd pinned on
-32767) and Samba (445) from the tunnel subnets. The exports follow every member
+exported read-write to the first two only, `all_squash` to their own uid and
+gid: in the third tunnel (tap) a client picks its own address, so an export there
+would open every home to every member. The firewall accepts NFS (rpcbind 111,
+nfsd 2049, mountd pinned on 32767) from the first two subnets, and Samba (445,
+which asks for a password) from all three. A suspended member's file says
+`disable`: the servers refuse their certificate until they are resumed. The exports follow every member
 created or removed; `kobox render-nfs-exports` renders them on demand, after a
 release that changes what they are made of.
 

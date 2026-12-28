@@ -147,10 +147,11 @@ program
     const c = container();
     // the code would be the proof, and the code is what was lost: root on
     // the box is the authority here, as for every other recovery
-    const found = await new TwoStepSetup({ credentials: c.credentials, totp: new CryptoTotp() }).reset(
-      Username.parse(username),
-      nowStamp(),
-    );
+    const found = await new TwoStepSetup({
+      credentials: c.credentials,
+      attempts: c.loginAttempts,
+      totp: new CryptoTotp(),
+    }).reset(Username.parse(username), nowStamp());
     await done(
       c,
       found

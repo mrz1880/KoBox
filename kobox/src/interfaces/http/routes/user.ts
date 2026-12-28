@@ -53,7 +53,6 @@ import { DomainError } from '../../../domain/shared/DomainError.js';
 import type { DynDnsBindingRepository, FairUseRepository } from '../../../domain/security/ports.js';
 import { VPN_VARIANTS, type VpnVariant } from '../../../domain/security/vpn.js';
 import type {
-  PasswordHasherPort,
   PasswordSealerPort,
   UserRepository,
 } from '../../../domain/user/ports.js';
@@ -91,6 +90,8 @@ import { DEFAULT_TRANSFER_MAILS, TRANSFER_MAILS } from '../../../domain/sync/Tra
 import type { BlocklistRepository, UserAddressRepository } from '../../../domain/tracker/ports.js';
 import { blocklistCoverage } from '../../../domain/tracker/BlocklistCoverage.js';
 import type { TwoStepSetup } from '../../../application/portal/TwoStepSetup.js';
+import type { ConfirmCurrentPassword } from '../../../application/portal/ConfirmCurrentPassword.js';
+import type { Logger } from '../../../infrastructure/logging/logger.js';
 import { CLEANUP_PAGE, CLEANUP_RECALCULATE } from '../../../application/space/cleanupPage.js';
 
 const categorySchema = z.object({ label: z.string().min(1).max(64) });
@@ -160,6 +161,8 @@ function pickedFrom(body: unknown): readonly InfoHash[] | undefined {
   }
 }
 
+const LOCKED_OUT = 'Too many attempts: account temporarily locked.';
+
 const passwordSchema = z.object({
   current: z.string().min(1).max(1024),
   next: passwordField,
@@ -221,7 +224,8 @@ export interface UserRoutesDeps {
   readonly fairUse: FairUseRepository;
   readonly queue: JobQueuePort;
   readonly awaitJob: AwaitJob;
-  readonly hasher: PasswordHasherPort;
+  readonly confirmCurrentPassword: ConfirmCurrentPassword;
+  readonly logger?: Logger;
   readonly passwords: PasswordSealerPort;
   readonly credentials: PortalCredentialsPort;
   readonly issueAppToken: IssueAppToken;
@@ -486,6 +490,12 @@ export function registerUserRoutes(
     return reply.type('text/html').send(passwordPage(viewerOf(session, request)));
   });
 
+  // the line a wrong sign-in leaves: fail2ban counts guesses made with a
+  // session in hand like any other
+  const logGuess = (request: FastifyRequest, who: string, reason: string): void => {
+    deps.logger?.warn(`portal login failed for ${who} from ${request.ip} (${reason})`);
+  };
+
   server.post('/password', async (request, reply) => {
     const session = await guards.requireCsrf(request, reply);
     if (session === undefined) {
@@ -511,19 +521,27 @@ export function registerUserRoutes(
           ),
         );
     }
-    const stored = await deps.credentials.find(session.username);
     // a current password the domain would refuse cannot be the right one, and
     // must read as incorrect rather than throw into a 500
     const current = passwordField.safeParse(parsed.data.current);
-    const currentValid =
-      current.success &&
-      stored?.passwordHash !== undefined &&
-      (await deps.hasher.verify(current.data, stored.passwordHash));
-    if (!currentValid) {
+    const check = current.success
+      ? await deps.confirmCurrentPassword.execute({
+          username: session.username,
+          password: current.data,
+          now: deps.now(),
+        })
+      : 'wrong';
+    if (check !== 'right') {
+      logGuess(request, session.username.value, check);
       return reply
         .code(200)
         .type('text/html')
-        .send(passwordPage(viewerOf(session, request), 'Your current password is incorrect.'));
+        .send(
+          passwordPage(
+            viewerOf(session, request),
+            check === 'locked' ? LOCKED_OUT : 'Your current password is incorrect.',
+          ),
+        );
     }
     const change = await buildJob.changePassword(
       { username: session.username.value },
@@ -707,39 +725,75 @@ export function registerUserRoutes(
     if (session === undefined) {
       return;
     }
-    const secret = await deps.twoStepSetup.begin(session.username, deps.now());
-    if (secret === undefined) {
+    const parsed = twoStepCodeSchema.safeParse(request.body);
+    const outcome = await deps.twoStepSetup.begin({
+      username: session.username,
+      now: deps.now(),
+      nowMs: deps.nowMs(),
+      ...(parsed.success && { code: parsed.data.code }),
+    });
+    if (outcome.ok) {
+      return reply
+        .type('text/html')
+        .send(twoStepSetupPage(viewerOf(session, request), session.username.value, outcome.secret.value));
+    }
+    if (outcome.reason === 'no-login') {
       return reply.code(404).send();
     }
-    return reply
-      .type('text/html')
-      .send(twoStepSetupPage(viewerOf(session, request), session.username.value, secret.value));
+    logGuess(request, '<two-step>', outcome.reason);
+    return redirectWithFlash(
+      reply,
+      '/access',
+      outcome.reason === 'locked' ? LOCKED_OUT : 'That code did not work: your current app stays.',
+    );
   });
 
-  for (const [action, done, refused] of [
-    ['confirm', 'Two-step sign-in is on.', 'That code did not work. Set it up again.'],
-    ['stop', 'Two-step sign-in is off.', 'That code did not work: it stays on.'],
-  ] as const) {
-    server.post(`/access/two-step/${action}`, async (request, reply) => {
-      const session = await guards.requireCsrf(request, reply);
-      if (session === undefined) {
-        return;
-      }
-      const parsed = twoStepCodeSchema.safeParse(request.body);
-      const command = {
+  server.post('/access/two-step/confirm', async (request, reply) => {
+    const session = await guards.requireCsrf(request, reply);
+    if (session === undefined) {
+      return;
+    }
+    const parsed = twoStepCodeSchema.safeParse(request.body);
+    // not counted: the key being confirmed was just shown to whoever types
+    const ok =
+      parsed.success &&
+      (await deps.twoStepSetup.confirm({
         username: session.username,
-        code: parsed.success ? parsed.data.code : '',
+        code: parsed.data.code,
         now: deps.now(),
         nowMs: deps.nowMs(),
-      };
-      const ok =
-        parsed.success &&
-        (action === 'confirm'
-          ? await deps.twoStepSetup.confirm(command)
-          : await deps.twoStepSetup.turnOff(command));
-      return redirectWithFlash(reply, '/access', ok ? done : refused);
-    });
-  }
+      }));
+    return redirectWithFlash(
+      reply,
+      '/access',
+      ok ? 'Two-step sign-in is on.' : 'That code did not work. Set it up again.',
+    );
+  });
+
+  server.post('/access/two-step/stop', async (request, reply) => {
+    const session = await guards.requireCsrf(request, reply);
+    if (session === undefined) {
+      return;
+    }
+    const parsed = twoStepCodeSchema.safeParse(request.body);
+    const outcome = parsed.success
+      ? await deps.twoStepSetup.turnOff({
+          username: session.username,
+          code: parsed.data.code,
+          now: deps.now(),
+          nowMs: deps.nowMs(),
+        })
+      : 'wrong-code';
+    if (outcome === 'off' || outcome === 'not-on') {
+      return redirectWithFlash(reply, '/access', 'Two-step sign-in is off.');
+    }
+    logGuess(request, '<two-step>', outcome);
+    return redirectWithFlash(
+      reply,
+      '/access',
+      outcome === 'locked' ? LOCKED_OUT : 'That code did not work: it stays on.',
+    );
+  });
 
   server.post('/access/addresses/remove', async (request, reply) => {
     const session = await guards.requireCsrf(request, reply);
@@ -1111,7 +1165,12 @@ export function registerUserRoutes(
     }
     return reply
       .header('x-accel-redirect', `/internal-media/${session.username.value}/${file.path.value}`)
-      .header('content-disposition', `inline; filename="${file.path.name}"`)
+      // only what the player shows opens in place: a page or an image from a
+      // torrent would run on the portal's own address, signed in as the member
+      .header(
+        'content-disposition',
+        `${file.playback === 'in-browser' ? 'inline' : 'attachment'}; filename="${file.path.name}"`,
+      )
       .code(200)
       .send();
   });

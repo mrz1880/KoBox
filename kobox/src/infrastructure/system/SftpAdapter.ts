@@ -1,9 +1,10 @@
+import { KOBOX_SFTP_GROUP } from '../../domain/installation/rendering.js';
 import type { SftpPort } from '../../domain/user/ports.js';
 import type { Username } from '../../domain/user/Username.js';
 import { runOrThrow, type CommandRunner } from './CommandRunner.js';
 
-// sshd_config pairs this group with `Match Group kobox-sftp` -> ChrootDirectory
-export const KOBOX_SFTP_GROUP = 'kobox-sftp';
+// the SSH drop-in holds this group to file transfer
+export { KOBOX_SFTP_GROUP };
 
 export class SftpAdapter implements SftpPort {
   constructor(private readonly runner: CommandRunner) {}

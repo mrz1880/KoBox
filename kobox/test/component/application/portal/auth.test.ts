@@ -322,7 +322,7 @@ describe('two-step sign-in', () => {
 
   // a lost phone: root on the box clears it, and the member sets it up again
   it('should_let_root_clear_it_for_a_member_who_lost_their_phone', async () => {
-    const setup = new TwoStepSetup({ credentials: world.credentials, totp: world.totp });
+    const setup = new TwoStepSetup(world);
 
     await setup.reset(alice, NOW);
 

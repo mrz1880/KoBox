@@ -15,6 +15,16 @@ export function sessionExpiry(now: string): string {
   return shiftStamp(now, SESSION_TTL_DAYS * DAY_MS);
 }
 
+// One more failure on an account, and the lock it brings: a wrong password and
+// a wrong two-step code count alike.
+export function countFailure(
+  failuresSoFar: number,
+  now: string,
+): { readonly failures: number; readonly lockedUntil?: string } {
+  const failures = failuresSoFar + 1;
+  return { failures, ...(failures >= MAX_LOGIN_FAILURES && { lockedUntil: lockExpiry(now) }) };
+}
+
 export function isLocked(lockedUntil: string | undefined, now: string): boolean {
   return lockedUntil !== undefined && lockedUntil > now;
 }
@@ -23,4 +33,10 @@ export function isLocked(lockedUntil: string | undefined, now: string): boolean 
 // two-step code as well as a password; for a member it is their choice.
 export function secondStepRequired(role: Role): boolean {
   return role === 'admin';
+}
+
+// Whether a session may use what is the administrators' own: the pages and
+// the tools nginx opens ask here, so neither forgets the second step.
+export function mayAdminister(session: { readonly role: Role; readonly hasTwoStep: boolean }): boolean {
+  return session.role === 'admin' && (session.hasTwoStep || !secondStepRequired(session.role));
 }

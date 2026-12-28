@@ -108,7 +108,7 @@ With your own account, then with one member's:
 - Portal login, ruTorrent frames, a torrent added through each path (ruTorrent, watch folder,
   Nextcloud) reaches `complete/`.
 - A finished download is sent to the member's machine.
-- The `.ovpn` connects; SFTP lands in the member's chroot.
+- The `.ovpn` connects; SFTP lands in the member's home.
 - `kobox doctor` is green.
 
 ## 7. Switch

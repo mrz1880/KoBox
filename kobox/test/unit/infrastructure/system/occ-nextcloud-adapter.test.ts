@@ -69,6 +69,14 @@ describe('OccNextcloudAdapter', () => {
     expect(runner.calls.at(-1)?.env).toEqual({ OC_PASS: password.reveal() });
   });
 
+  it('should_leave_a_member_without_an_account_alone_when_they_are_suspended', async () => {
+    const runner = new RecordingRunner();
+
+    await new OccNextcloudAdapter(runner).setUserEnabled(alice, false);
+
+    expect(runner.occArgs()).toEqual(['user:info alice']);
+  });
+
   it('should_take_an_account_that_is_already_gone_as_deleted', async () => {
     const runner = new RecordingRunner();
 

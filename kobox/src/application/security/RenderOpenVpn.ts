@@ -3,6 +3,7 @@ import {
   VPN_VARIANTS,
   renderOpenVpnClientAddress,
   renderOpenVpnClientProfile,
+  renderOpenVpnClientRefusal,
   renderOpenVpnServer,
 } from '../../domain/security/vpn.js';
 import type { ManagedFilesPort, RenderedFile } from '../../domain/shared/files.js';
@@ -27,8 +28,7 @@ const SERVER_CONF_PREFIX = '/etc/openvpn/server/';
 
 // Declarative render of the three server configs plus per-user client
 // profiles. PKI material is read, never generated (Phase 4 provisions it):
-// users without material are reported, not failed. No service restart here —
-// restarting OpenVPN drops live tunnels, that stays an operator decision.
+// users without material are reported, not failed.
 export class RenderOpenVpn {
   constructor(private readonly deps: Deps) {}
 
@@ -41,6 +41,12 @@ export class RenderOpenVpn {
     const members = await users.listAll();
     // every member's address, profile or not: the NFS export trusts it
     for (const user of members) {
+      if (user.status.isSuspended()) {
+        rendered.push(
+          ...VPN_VARIANTS.map((variant) => renderOpenVpnClientRefusal(user.username, variant)),
+        );
+        continue;
+      }
       if (user.vpnHost === undefined) {
         continue;
       }
@@ -69,9 +75,10 @@ export class RenderOpenVpn {
     }
 
     const changedFiles = await files.apply(rendered);
-    // Reload only when a server config actually changed (e.g. the CRL directive
-    // was first added): a pure revocation republishes crl.pem, which each server
-    // re-reads per client connect — no tunnel-dropping restart needed.
+    // Reload only when a server config or a member's address file changed. That
+    // drops the live tunnels: it is what ends a suspended member's, and the
+    // others reconnect by themselves. A pure revocation republishes crl.pem,
+    // which each server re-reads per client connect: no reload needed.
     if (changedFiles.some((path) => path.startsWith(SERVER_CONF_PREFIX))) {
       await this.deps.reload.reloadOpenVpn();
     }

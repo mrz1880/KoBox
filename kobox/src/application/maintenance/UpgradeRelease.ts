@@ -12,6 +12,9 @@ export interface UpgradeSettings {
   readonly packageSubdir?: string;
 }
 
+// a release tree is named after the commit it holds
+const RELEASE_DIR_NAME = /^[0-9a-f]{40}$/;
+
 interface BackupRunner {
   execute(input: RunBackupInput): Promise<RunBackupReport>;
 }
@@ -64,6 +67,13 @@ export class UpgradeRelease {
   private packageDir(worktreePath: string): string {
     const sub = this.deps.settings.packageSubdir;
     return sub !== undefined && sub !== '' ? `${worktreePath}/${sub}` : worktreePath;
+  }
+
+  // The portal's account can write the ledger, and root runs what `current`
+  // points at: only a tree this class staged is ever switched to or removed.
+  private isReleaseTree(path: string): boolean {
+    const root = `${this.deps.settings.releasesDir}/`;
+    return path.startsWith(root) && RELEASE_DIR_NAME.test(path.slice(root.length));
   }
 
   async execute(input: UpgradeInput): Promise<UpgradeReport> {
@@ -158,7 +168,9 @@ export class UpgradeRelease {
         continue;
       }
       try {
-        await git.worktreeRemove(settings.repoDir, release.path);
+        if (this.isReleaseTree(release.path)) {
+          await git.worktreeRemove(settings.repoDir, release.path);
+        }
         await releases.forget(release.id);
       } catch {
         // left for the next upgrade
@@ -175,6 +187,11 @@ export class UpgradeRelease {
     const previous = await releases.findByState('previous');
     if (!previous) {
       throw new UpgradeError('no previous release recorded: nothing to roll back to');
+    }
+    if (!this.isReleaseTree(previous.path)) {
+      throw new UpgradeError(
+        `the previous release points outside ${settings.releasesDir} (${previous.path}): refusing to run it, use kobox upgrade --to <ref>`,
+      );
     }
     const current = await releases.findByState('current');
     await host.switchCurrent(settings.currentLink, this.packageDir(previous.path));
