@@ -14,6 +14,11 @@ case "$asked" in
         exec /usr/lib/openssh/sftp-server
         ;;
     'rsync --server '*)
+        # A NAS may ask to follow links (-L), and rrsync refuses that: a link leads
+        # out of the home. The request goes on without it, links left aside.
+        SSH_ORIGINAL_COMMAND=$(printf '%s\n' "$asked" |
+            sed -E '1s/^(rsync --server (--sender )?-[A-Za-z]*)L([A-Za-z]*e[0-9]*\.)/\1\3/')
+        export SSH_ORIGINAL_COMMAND
         # -I: python reads nothing from the member's home
         /usr/bin/python3 -I /usr/bin/rrsync -absolute -no-lock "$HOME"
         ended=$?
