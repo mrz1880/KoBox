@@ -117,9 +117,9 @@ describe.skipIf(!inContainerAsRoot)('security adapters against the real containe
   // two members and the internet, each on a network of its own behind the box
   describe('what the box routes for its tunnels', () => {
     const NODES = {
-      member: { box: '10.0.0.1', self: '10.0.0.2' },
-      other: { box: '10.0.1.1', self: '10.0.1.2' },
-      internet: { box: '198.51.100.1', self: '198.51.100.2' },
+      member: { door: 'tun98', box: '10.0.0.1', self: '10.0.0.2' },
+      other: { door: 'tun99', box: '10.0.1.1', self: '10.0.1.2' },
+      internet: { door: 'kbxwan', box: '198.51.100.1', self: '198.51.100.2' },
     } as const;
     type Node = keyof typeof NODES;
     const namespaceOf = (node: Node) => `kbx-${node}`;
@@ -140,8 +140,8 @@ describe.skipIf(!inContainerAsRoot)('security adapters against the real containe
     beforeAll(async () => {
       forwardingBefore = forwarding();
       execFileSync('sysctl', ['-qw', 'net.ipv4.ip_forward=0']);
-      for (const [index, node] of (Object.keys(NODES) as Node[]).entries()) {
-        const outside = `kbxv${String(index)}`;
+      for (const node of Object.keys(NODES) as Node[]) {
+        const outside = NODES[node].door;
         ip('netns', 'add', namespaceOf(node));
         ip('link', 'add', outside, 'type', 'veth', 'peer', 'name', 'eth0', 'netns', namespaceOf(node));
         ip('addr', 'add', `${NODES[node].box}/24`, 'dev', outside);
@@ -186,6 +186,25 @@ describe.skipIf(!inContainerAsRoot)('security adapters against the real containe
       }
 
       expect(reaches(from, to)).toBe(false);
+    });
+
+    // a machine next to the box may write a member's address on what it sends
+    it('should_route_nothing_for_a_neighbour_posing_as_a_member', () => {
+      const neighbour = namespaceOf('internet');
+      const elsewhere = '203.0.113.9';
+      ip('-n', neighbour, 'link', 'set', 'lo', 'up');
+      ip('-n', neighbour, 'addr', 'add', '10.0.0.77/32', 'dev', 'lo');
+      ip('-n', neighbour, 'route', 'replace', elsewhere, 'via', NODES.internet.box, 'src', '10.0.0.77');
+      // what no rule accepts is counted by the chain's policy
+      const refused = () =>
+        Number(/^Chain FORWARD \(policy DROP (\d+) packets/.exec(
+          execFileSync('iptables', ['-nvxL', 'FORWARD'], { encoding: 'utf8' }),
+        )?.[1]);
+      const before = refused();
+
+      spawnSync('ip', ['netns', 'exec', neighbour, 'timeout', '1', 'bash', '-c', `exec 3<>/dev/tcp/${elsewhere}/9`]);
+
+      expect(refused()).toBeGreaterThan(before);
     });
   });
 

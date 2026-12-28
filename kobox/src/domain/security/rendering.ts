@@ -121,12 +121,14 @@ export function renderFirewallRules(policy: FirewallPolicy): RenderedFile {
     ),
     // Nobody reaches a member's device through the box, another member least of
     // all. Only the full tunnel is routed, out to the internet: the two others
-    // lead to the box itself.
+    // lead to the box itself. It must come out of a tunnel, where OpenVPN holds
+    // a client to its address: a machine next to the box can write that address
+    // on what it sends.
     ...subnets.map(
       (subnet) => `-A FORWARD -d ${subnet.value} -m conntrack --ctstate NEW -j DROP`,
     ),
     '-A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT',
-    `-A FORWARD -s ${vpn.tunGwSubnet.value} -j ACCEPT`,
+    `-A FORWARD -i tun+ -s ${vpn.tunGwSubnet.value} -j ACCEPT`,
     // opening a connection is what is refused: what is open already goes on
     `-A OUTPUT -o lo -p tcp --syn -j ${CONTROL_CHAIN}`,
     '-A OUTPUT -j kobox-meter-out',
