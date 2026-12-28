@@ -43,6 +43,7 @@ export const JOB_TYPES = [
   'set-allow-public-tracker',
   'set-recycling',
   'torrent-event',
+  'run-finished-scripts',
   'discover-tracker',
   'fetch-tracker-cert',
   'renew-tracker-certs',
@@ -90,6 +91,17 @@ export const JOB_TYPES = [
 ] as const;
 
 export type JobType = (typeof JOB_TYPES)[number];
+
+// Jobs that last as long as a member's own script or connection makes them last.
+// They run beside the queue, so nobody else's work waits for them.
+export const MEMBER_PACED_JOBS = [
+  'send-pending-transfers',
+  'run-finished-scripts',
+] as const satisfies readonly JobType[];
+
+// Who takes a job: the box handles its own one by one, in order; the
+// member-paced ones run beside, one at a time for each member.
+export type JobLane = 'box' | 'member-paced';
 
 const usernameField = z
   .string()
@@ -261,6 +273,15 @@ export const jobPayloadSchemas = {
     basePath: absolutePathField.optional(),
     torrentFile: absolutePathField.optional(),
     label: labelField.optional(),
+  }),
+  // what the member's own scripts are told about a finished download; empty when
+  // rTorrent did not say
+  'run-finished-scripts': z.strictObject({
+    username: usernameField,
+    basePath: z.string(),
+    directory: z.string(),
+    label: z.string(),
+    name: z.string(),
   }),
   'discover-tracker': z.strictObject({
     url: announceUrlField,

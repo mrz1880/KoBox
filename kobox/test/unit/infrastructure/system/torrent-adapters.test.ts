@@ -354,7 +354,7 @@ describe('UserScriptRunnerAdapter', () => {
     const runner = new RecordingRunner();
     const adapter = new UserScriptRunnerAdapter(runner, () => home);
 
-    await adapter.runFinishedScripts(alice, args);
+    await adapter.runFinishedScripts(alice, args, () => Promise.resolve(true));
 
     expect(runner.lines()).toEqual([
       `runuser -u alice -- ${join(scripts, 'synchro.sh')} ${args.basePath} ${args.directory} ${args.label} ${args.name}`,
@@ -365,7 +365,7 @@ describe('UserScriptRunnerAdapter', () => {
     const runner = new RecordingRunner();
     const adapter = new UserScriptRunnerAdapter(runner, () => home);
 
-    await adapter.runFinishedScripts(alice, args);
+    await adapter.runFinishedScripts(alice, args, () => Promise.resolve(true));
 
     expect(runner.calls).toEqual([]);
   });
@@ -378,7 +378,7 @@ describe('UserScriptRunnerAdapter', () => {
     runner.onCommand('runuser', { exitCode: 1, stderr: 'boom' });
     const adapter = new UserScriptRunnerAdapter(runner, () => home);
 
-    await expect(adapter.runFinishedScripts(alice, args)).resolves.toBeUndefined();
+    await expect(adapter.runFinishedScripts(alice, args, () => Promise.resolve(true))).resolves.toBeUndefined();
   });
 });
 

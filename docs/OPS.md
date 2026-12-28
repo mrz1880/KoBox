@@ -622,6 +622,10 @@ change how their *arr stack works to move to KoBox.
 
 ### Public trackers and how a torrent arrived
 
+A tracker is registered, and its certificate read, at a public address only: a
+torrent names the host and root makes the call, so a name leading to the box or
+to a private network is ignored.
+
 A member's instance can refuse public trackers. That decision needs to know
 whether a torrent is private, and **where that answer comes from used to depend
 on how the torrent arrived**: reading the `.torrent` file works for a watch
@@ -809,6 +813,11 @@ and a **Try again** button that puts it back in the queue.
   do not stack several passes over the same queue. That pass carries only the
   transfers of folders that send straight away: what a "bit later" folder holds
   still waits for the member's hour, whatever started the pass.
+- **Members do not wait for each other.** Transfers, and the scripts a member
+  runs on a finished download, go beside the worker's queue: one at a time for a
+  member, side by side between members. A slow line or a slow script holds its
+  owner's next ones and nothing else. Nothing more starts for a member
+  suspended or deleted meanwhile.
 - **Files per pass** caps how many a single pass takes on, for a member who does
   not want one big evening to monopolise their link. 0 means everything waiting.
   The cap counts what the pass carries, so what waits for the hour never takes
@@ -1024,11 +1033,13 @@ trusted for every port, as on MySB.
   every member's addresses and hostnames in **Network and security**.
 - A member's account opens file transfer and nothing else: SFTP, or rsync over
   SSH held to their own home (a QNAP or Synology backup job). No shell, no port
-  forwarding, no rsync daemon mode (`host::module`), and links are not followed. What a member's program was
-  refused is in `journalctl -t kobox-ssh`. Root and the accounts in the `sudo`
-  group keep their shell.
+  forwarding, no rsync daemon mode (`host::module`), and links are not followed.
+  What a member's program was refused is in `journalctl -t kobox-ssh`. Root and
+  the accounts in the `sudo` group keep their shell.
 - While no address is declared at all, SSH stays open to everyone: a fresh box
   must not shut out whoever is installing it.
+- Members do not reach each other through the VPN: the firewall routes nothing
+  towards a tunnel, and only the full tunnel (`tun-gw`) out to the internet.
 - Locked out of SSH because your address changed: sign in to the portal (the
   web stays open), add your current address, wait for the worker to apply it,
   then connect. The VPN works too. An established SSH session survives every

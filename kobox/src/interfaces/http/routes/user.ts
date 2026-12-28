@@ -62,6 +62,7 @@ import { CLEANUP_MAX_TORRENTS } from '../../../application/jobs/contract.js';
 import { InfoHash } from '../../../domain/torrent/InfoHash.js';
 import { passwordField } from '../passwordField.js';
 import { flashOf, redirectWithFlash, viewerOf, type Guards, redirectOnceApplied } from '../guards.js';
+import { handOverFile } from '../fileHandover.js';
 import type { Viewer } from '../views/layout.js';
 import {
   accessPage,
@@ -1163,14 +1164,13 @@ export function registerUserRoutes(
     if (file === undefined) {
       return reply.code(404).send();
     }
-    return reply
-      .header('x-accel-redirect', `/internal-media/${session.username.value}/${file.path.value}`)
+    return handOverFile(reply, session.username, {
+      path: file.path.value,
+      name: file.path.name,
       // only what the player shows opens in place: a page or an image from a
       // torrent would run on the portal's own address, signed in as the member
-      .header(
-        'content-disposition',
-        `${file.playback === 'in-browser' ? 'inline' : 'attachment'}; filename="${file.path.name}"`,
-      )
+      shownAs: file.playback === 'in-browser' ? 'inline' : 'attachment',
+    })
       .code(200)
       .send();
   });

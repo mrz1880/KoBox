@@ -20,7 +20,11 @@ export class UserScriptRunnerAdapter implements UserScriptRunnerPort {
     private readonly homeOf: HomeResolver = defaultHome,
   ) {}
 
-  async runFinishedScripts(username: Username, args: FinishedScriptArgs): Promise<void> {
+  async runFinishedScripts(
+    username: Username,
+    args: FinishedScriptArgs,
+    mayGoOn: () => Promise<boolean>,
+  ): Promise<void> {
     const scriptsDir = join(this.homeOf(username), FINISH_SCRIPTS_TREE);
     let scripts: string[];
     try {
@@ -31,6 +35,9 @@ export class UserScriptRunnerAdapter implements UserScriptRunnerPort {
       return; // no scripts directory: nothing to do
     }
     for (const script of scripts) {
+      if (!(await mayGoOn())) {
+        return;
+      }
       await this.runner
         .run(
           asMember(username, join(scriptsDir, script), [

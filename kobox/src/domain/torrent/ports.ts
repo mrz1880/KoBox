@@ -112,8 +112,19 @@ export interface FinishedScriptArgs {
   readonly name: string;
 }
 
-export interface UserScriptRunnerPort {
+// Has the member's own scripts run for a finished download: at once or later,
+// the caller never waits for what they do.
+export interface FinishedScriptsPort {
   runFinishedScripts(username: Username, args: FinishedScriptArgs): Promise<void>;
+}
+
+// Runs them, one after the other, as long as `mayGoOn` says so before each.
+export interface UserScriptRunnerPort {
+  runFinishedScripts(
+    username: Username,
+    args: FinishedScriptArgs,
+    mayGoOn: () => Promise<boolean>,
+  ): Promise<void>;
 }
 
 // Torrent -> Tracker context seam: announcers seen at insert time

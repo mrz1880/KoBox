@@ -459,6 +459,32 @@ describe('my media', () => {
     expect(response.body).toBe('');
   });
 
+  // a header holds plain characters only, and nginx decodes the path it is handed
+  it.each([
+    [
+      'films/日本語 «été».mkv',
+      '/internal-media/alice/films/%E6%97%A5%E6%9C%AC%E8%AA%9E%20%C2%AB%C3%A9t%C3%A9%C2%BB.mkv',
+      `attachment; filename="___ __t__.mkv"; filename*=UTF-8''%E6%97%A5%E6%9C%AC%E8%AA%9E%20%C2%AB%C3%A9t%C3%A9%C2%BB.mkv`,
+    ],
+    [
+      'films/100% "vrai"? (it\'s).mkv',
+      '/internal-media/alice/films/100%25%20%22vrai%22%3F%20(it\'s).mkv',
+      `attachment; filename="100_ _vrai_? (it's).mkv"; filename*=UTF-8''100%25%20%22vrai%22%3F%20%28it%27s%29.mkv`,
+    ],
+  ])('should_hand_over_a_file_whatever_its_name: %s', async (path, redirect, disposition) => {
+    await give(alice, path);
+
+    const response = await world.server.inject({
+      method: 'GET',
+      url: `/media/file?path=${encodeURIComponent(path)}`,
+      headers: { cookie: user.cookie },
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['x-accel-redirect']).toBe(redirect);
+    expect(response.headers['content-disposition']).toBe(disposition);
+  });
+
   it('should_never_serve_another_users_file', async () => {
     await give(boss, 'films/Admin.Only.mkv');
 

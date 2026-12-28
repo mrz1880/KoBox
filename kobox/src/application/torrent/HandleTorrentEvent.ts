@@ -8,12 +8,12 @@ import type {
   AnnouncerSink,
   ContentRecyclerPort,
   FileIndexPort,
+  FinishedScriptsPort,
   RtorrentControlPort,
   TorrentInstanceRepository,
   TorrentMetainfoPort,
   TorrentFilingPort,
   TorrentRepository,
-  UserScriptRunnerPort,
 } from '../../domain/torrent/ports.js';
 import type { UserRepository } from '../../domain/user/ports.js';
 import type { Username } from '../../domain/user/Username.js';
@@ -56,7 +56,7 @@ interface Deps {
   readonly torrents: TorrentRepository;
   readonly metainfo: TorrentMetainfoPort;
   readonly control: RtorrentControlPort;
-  readonly scripts: UserScriptRunnerPort;
+  readonly scripts: FinishedScriptsPort;
   readonly announcers: AnnouncerSink;
   readonly users: UserRepository;
   readonly outbox: MailOutboxPort;

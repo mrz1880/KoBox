@@ -75,6 +75,13 @@ export class DiscoverTrackerFromTorrent {
       return { host: host.value, certCheckWanted: false, whitelistDirty: true };
     }
 
+    // a name answering private addresses alone is no tracker: nothing is kept
+    // of it, and one known already stays as it was
+    const addresses = resolved.filter((address) => address.isPublic);
+    if (addresses.length === 0) {
+      return { host: host.value, certCheckWanted: false, whitelistDirty: false };
+    }
+
     let tracker = existing;
     if (!tracker) {
       const discovered = Tracker.discover({
@@ -86,7 +93,7 @@ export class DiscoverTrackerFromTorrent {
       tracker = discovered.tracker;
       await notifications.notify(discovered.event);
     }
-    const updated = tracker.updatePort(port).updateAddresses(resolved);
+    const updated = tracker.updatePort(port).updateAddresses(addresses);
     const dirty = existing === undefined || updated !== existing;
     if (dirty) {
       await trackers.save(updated);

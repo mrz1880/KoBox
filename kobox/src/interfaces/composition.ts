@@ -152,6 +152,7 @@ import {
   TorrentEventSpoolSweeper,
 } from '../infrastructure/spool/TorrentEventSpool.js';
 import { EnqueueAnnouncerSink } from '../infrastructure/jobs/EnqueueAnnouncerSink.js';
+import { EnqueueFinishedScripts } from '../infrastructure/jobs/EnqueueFinishedScripts.js';
 import { BencodeMetainfoAdapter } from '../infrastructure/system/BencodeMetainfoAdapter.js';
 import { CertStoreAdapter } from '../infrastructure/system/CertStoreAdapter.js';
 import { ExecFileRunner } from '../infrastructure/system/CommandRunner.js';
@@ -983,7 +984,8 @@ export function buildContainer(name: string): Container {
     control: rtorrentControl,
     hashQueue: rtorrentControl,
     stalledHashChecks: new SqliteStalledHashCheckRepository(db),
-    scripts: new UserScriptRunnerAdapter(runner),
+    scripts: new EnqueueFinishedScripts(queue),
+    scriptRunner: new UserScriptRunnerAdapter(runner),
     announcers: new EnqueueAnnouncerSink(queue),
     templates: loadRtorrentTemplates(),
     settings: {
@@ -1143,6 +1145,7 @@ export function buildContainer(name: string): Container {
     spoolSweeper: new TorrentEventSpoolSweeper(
       spoolDir(),
       new GetentUsernameResolver(runner).resolve,
+      (username) => queue.countPending('torrent-event', username),
     ),
     fairUseRepo,
     usageMeter: new IptablesUsageMeterAdapter(runner),

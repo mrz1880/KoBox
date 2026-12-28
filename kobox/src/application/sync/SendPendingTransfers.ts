@@ -12,6 +12,7 @@ import type {
   SyncDestinationRepository,
   SyncTransferRepository,
 } from '../../domain/sync/ports.js';
+import { isActiveMember } from '../user/isActiveMember.js';
 import type { MailOutboxPort } from '../maintenance/MailOutboxPort.js';
 import { mailLanguageOf } from '../portal/mailLanguage.js';
 import { transferMail } from './transferMail.js';
@@ -44,19 +45,42 @@ interface Deps {
 // each member's crontab so they could pick their hour; the hour is still theirs,
 // but nothing here writes into anybody's crontab.
 export class SendPendingTransfers {
+  // the members whose files are leaving, and when each one is done
+  private readonly sending = new Map<string, Promise<void>>();
+
   constructor(private readonly deps: Deps) {}
 
   // The scheduled pass takes on whoever's hour has come; an immediate one
   // sends, whatever the hour, what of its member's queue leaves straight away
   // (see SendPass).
   async execute(pass: SendPass): Promise<void> {
-    for (const username of await this.membersOf(pass)) {
-      // one member's broken destination must never stop the others' transfers
-      try {
-        await this.forMember(username, pass);
-      } catch {
-        continue;
+    // side by side: one member's slow line must not hold the others' files, nor
+    // their broken destination stop them
+    await Promise.allSettled(
+      (await this.membersOf(pass)).map((username) => this.inTurn(username, pass)),
+    );
+  }
+
+  // One pass at a time for a member, or two would send the same file. A
+  // scheduled one leaves alone whoever is being served, their hour unspent; an
+  // immediate one waits, since what just finished may not be in that pass.
+  private async inTurn(username: Username, pass: SendPass): Promise<void> {
+    for (
+      let current = this.sending.get(username.value);
+      current !== undefined;
+      current = this.sending.get(username.value)
+    ) {
+      if (pass.kind === 'scheduled') {
+        return;
       }
+      await current.catch(() => undefined);
+    }
+    const mine = this.forMember(username, pass);
+    this.sending.set(username.value, mine);
+    try {
+      await mine;
+    } finally {
+      this.sending.delete(username.value);
     }
   }
 
@@ -92,6 +116,9 @@ export class SendPendingTransfers {
     const password = await this.deps.opener.open(destination.sealedPassword);
     let identity: HostKeyFingerprint | undefined;
     for (const transfer of waiting) {
+      if (!(await isActiveMember(this.deps.users, username))) {
+        break; // closed since: the rest stays where it is
+      }
       identity = (await this.sendOne(transfer, destination, password)) ?? identity;
     }
     if (identity !== undefined) {

@@ -1,4 +1,4 @@
-import type { Job } from '../../application/jobs/contract.js';
+import { MEMBER_PACED_JOBS, type Job, type JobLane } from '../../application/jobs/contract.js';
 import type { JobProgressPort, JobState } from '../../application/jobs/JobProgressPort.js';
 import type { ClaimedJob, JobQueuePort } from '../../application/jobs/JobQueuePort.js';
 
@@ -13,6 +13,14 @@ export interface FailedJob {
   readonly id: number;
   readonly job: Job;
   readonly error: string;
+}
+
+function isMemberPaced(job: Job): boolean {
+  return MEMBER_PACED_JOBS.some((type) => type === job.type);
+}
+
+function memberOf(job: Job): string | undefined {
+  return 'username' in job.payload ? job.payload.username : undefined;
 }
 
 // A queue that lives as long as the process: what `kobox --direct` drains on
@@ -38,8 +46,14 @@ export class InMemoryJobQueue implements JobQueuePort, JobProgressPort {
     return pending ? Promise.resolve(undefined) : this.enqueue(job);
   }
 
-  claimNextPending(): Promise<ClaimedJob | undefined> {
-    const row = this.rows.find((candidate) => candidate.status === 'pending');
+  claimNextPending(lane?: JobLane): Promise<ClaimedJob | undefined> {
+    const row = this.rows.find(
+      (candidate) =>
+        candidate.status === 'pending' &&
+        (lane === undefined ||
+          (lane === 'member-paced') === isMemberPaced(candidate.job)) &&
+        !(lane === 'member-paced' && this.isMemberBusy(candidate.job)),
+    );
     if (row === undefined) {
       return Promise.resolve(undefined);
     }
@@ -79,6 +93,16 @@ export class InMemoryJobQueue implements JobQueuePort, JobProgressPort {
   failures(): readonly FailedJob[] {
     return this.rows.flatMap((row) =>
       row.status === 'failed' ? [{ id: row.id, job: row.job, error: row.error ?? '' }] : [],
+    );
+  }
+
+  private isMemberBusy(job: Job): boolean {
+    const member = memberOf(job);
+    return (
+      member !== undefined &&
+      this.rows.some(
+        (row) => row.status === 'running' && isMemberPaced(row.job) && memberOf(row.job) === member,
+      )
     );
   }
 

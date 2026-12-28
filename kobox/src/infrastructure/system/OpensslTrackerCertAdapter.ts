@@ -1,3 +1,4 @@
+import type { IpAddress } from '../../domain/shared/IpAddress.js';
 import type { TrackerHost } from '../../domain/tracker/TrackerHost.js';
 import type { TrackerPort } from '../../domain/tracker/TrackerPort.js';
 import type { FetchedCert, TrackerCertPort } from '../../domain/tracker/ports.js';
@@ -17,7 +18,11 @@ function isEnoent(error: unknown): boolean {
 export class OpensslTrackerCertAdapter implements TrackerCertPort {
   constructor(private readonly runner: CommandRunner) {}
 
-  async fetch(host: TrackerHost, port: TrackerPort): Promise<FetchedCert | undefined> {
+  async fetch(
+    host: TrackerHost,
+    port: TrackerPort,
+    address: IpAddress,
+  ): Promise<FetchedCert | undefined> {
     let sClient;
     try {
       sClient = await this.runner.run({
@@ -25,7 +30,7 @@ export class OpensslTrackerCertAdapter implements TrackerCertPort {
         args: [
           's_client',
           '-connect',
-          `${host.value}:${String(port.value)}`,
+          `${address.value}:${String(port.value)}`,
           '-servername',
           host.value,
         ],

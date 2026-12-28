@@ -47,6 +47,9 @@ export class DeleteUser {
       throw new UserNotFoundError(command.username.value);
     }
 
+    // closed in the records before anything else: a transfer or a script under
+    // way starts nothing more in their name
+    await repo.save(user.suspend().user);
     // access first, then the account: userdel refuses one with a process still
     // running, and a member must not keep their session by leaving one
     await services.stopUserService(user.username);

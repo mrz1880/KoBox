@@ -224,6 +224,20 @@ describe('renderFirewallRules', () => {
     expect(content).not.toMatch(/-A OUTPUT .*-j (DROP|REJECT)/);
   });
 
+  // a member's device in a tunnel is theirs alone: the box routes the full
+  // tunnel to the internet, and never one member to another
+  it('should_route_the_full_tunnel_out_and_no_member_to_another', () => {
+    const lines = renderFirewallRules(policyWith(users)).content.split('\n');
+
+    expect(lines.filter((line) => line.startsWith('-A FORWARD '))).toEqual([
+      '-A FORWARD -d 10.0.0.0/24 -m conntrack --ctstate NEW -j DROP',
+      '-A FORWARD -d 10.0.1.0/24 -m conntrack --ctstate NEW -j DROP',
+      '-A FORWARD -d 10.0.2.0/24 -m conntrack --ctstate NEW -j DROP',
+      '-A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT',
+      '-A FORWARD -s 10.0.0.0/24 -j ACCEPT',
+    ]);
+  });
+
   it('should_let_only_the_member_and_the_box_services_open_a_control_port', () => {
     const lines = renderFirewallRules(
       FirewallPolicy.create({ ...settings, users, portalUid: 990 }),

@@ -46,10 +46,11 @@
 -A INPUT -s 10.0.2.0/24 -p tcp --dport 445 -j ACCEPT
 -A INPUT -p tcp --dport 45001 -j kobox-u-alice
 -A INPUT -p tcp --dport 45002 -j kobox-u-bob
+-A FORWARD -d 10.0.0.0/24 -m conntrack --ctstate NEW -j DROP
+-A FORWARD -d 10.0.1.0/24 -m conntrack --ctstate NEW -j DROP
+-A FORWARD -d 10.0.2.0/24 -m conntrack --ctstate NEW -j DROP
 -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 -A FORWARD -s 10.0.0.0/24 -j ACCEPT
--A FORWARD -s 10.0.1.0/24 -j ACCEPT
--A FORWARD -s 10.0.2.0/24 -j ACCEPT
 -A OUTPUT -o lo -p tcp --syn -j kobox-scgi
 -A OUTPUT -j kobox-meter-out
 -A kobox-scgi -m owner --uid-owner root -j RETURN

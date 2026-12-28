@@ -35,6 +35,7 @@ describe('job contract', () => {
       'set-allow-public-tracker',
       'set-recycling',
       'torrent-event',
+      'run-finished-scripts',
       'discover-tracker',
       'fetch-tracker-cert',
       'renew-tracker-certs',

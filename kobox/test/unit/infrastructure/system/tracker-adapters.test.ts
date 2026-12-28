@@ -27,6 +27,7 @@ import { createLogger } from '../../../../src/infrastructure/logging/logger.js';
 
 const host = TrackerHost.parse('tracker.example.org');
 const port = TrackerPort.parse(443);
+const address = IpAddress.parse('198.51.100.7');
 process.env.KOBOX_LOG_LEVEL = 'silent';
 const logger = createLogger('test');
 
@@ -55,7 +56,7 @@ describe('OpensslTrackerCertAdapter', () => {
     runner.on('x509', { stdout: 'notAfter=Sep 15 12:00:00 2026 GMT\n' });
     const adapter = new OpensslTrackerCertAdapter(runner);
 
-    const fetched = await adapter.fetch(host, port);
+    const fetched = await adapter.fetch(host, port, address);
 
     expect(fetched?.pem).toBe(`${PEM}\n`);
     expect(fetched?.expiresOn).toBe('2026-09-15');
@@ -65,7 +66,7 @@ describe('OpensslTrackerCertAdapter', () => {
     expect(runner.calls[0]?.args).toEqual([
       's_client',
       '-connect',
-      'tracker.example.org:443',
+      '198.51.100.7:443', // the address checked, not the name looked up again
       '-servername',
       'tracker.example.org',
     ]);
@@ -79,7 +80,7 @@ describe('OpensslTrackerCertAdapter', () => {
     const runner = new RecordingRunner();
     runner.on('s_client', { stdout: 'CONNECTED but no cert\n', exitCode: 1 });
     const adapter = new OpensslTrackerCertAdapter(runner);
-    expect(await adapter.fetch(host, port)).toBeUndefined();
+    expect(await adapter.fetch(host, port, address)).toBeUndefined();
   });
 
   it('should_return_undefined_when_the_connection_times_out', async () => {
@@ -87,14 +88,14 @@ describe('OpensslTrackerCertAdapter', () => {
       run: () => Promise.reject(new Error('spawn failed')),
     };
     const adapter = new OpensslTrackerCertAdapter(failing);
-    expect(await adapter.fetch(host, port)).toBeUndefined();
+    expect(await adapter.fetch(host, port, address)).toBeUndefined();
   });
 
   it('should_propagate_a_missing_openssl_binary', async () => {
     const enoent = Object.assign(new Error('spawn openssl ENOENT'), { code: 'ENOENT' });
     const failing: CommandRunner = { run: () => Promise.reject(enoent) };
     const adapter = new OpensslTrackerCertAdapter(failing);
-    await expect(adapter.fetch(host, port)).rejects.toThrow(/ENOENT/);
+    await expect(adapter.fetch(host, port, address)).rejects.toThrow(/ENOENT/);
   });
 
   it('should_return_undefined_when_the_expiry_cannot_be_parsed', async () => {
@@ -102,7 +103,7 @@ describe('OpensslTrackerCertAdapter', () => {
     runner.on('s_client', { stdout: S_CLIENT_OUTPUT });
     runner.on('x509', { stdout: 'garbage\n', exitCode: 1 });
     const adapter = new OpensslTrackerCertAdapter(runner);
-    expect(await adapter.fetch(host, port)).toBeUndefined();
+    expect(await adapter.fetch(host, port, address)).toBeUndefined();
   });
 });
 

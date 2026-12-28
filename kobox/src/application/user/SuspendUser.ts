@@ -40,12 +40,14 @@ export class SuspendUser {
 
     const { user: suspended, event } = user.suspend();
     await accounts.lockAccount(suspended.username);
+    // recorded before anything is stopped: a transfer or a script under way
+    // starts nothing more in their name
+    await repo.save(suspended);
     await accounts.terminateSessions(suspended.username);
     await sftp.disableChrootAccess(suspended.username);
     await services.stopUserService(suspended.username);
     // live portal sessions die with the SSH ones
     await sessions.deleteForUser(suspended.username);
-    await repo.save(suspended);
     if (event) {
       await notifications.notify(event);
     }

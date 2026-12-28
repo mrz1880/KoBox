@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  MAX_HELD_EVENTS_PER_ACCOUNT,
+  MAX_PENDING_EVENTS_PER_MEMBER,
   TorrentEventSpoolSweeper,
   TorrentEventSpoolWriter,
   ensureSpoolDir,
@@ -21,8 +23,10 @@ afterEach(() => {
 const myUid = process.getuid?.() ?? 0;
 
 function sweeperResolvingTo(username: string | undefined): TorrentEventSpoolSweeper {
-  return new TorrentEventSpoolSweeper(dir, (uid) =>
-    Promise.resolve(uid === myUid ? username : undefined),
+  return new TorrentEventSpoolSweeper(
+    dir,
+    (uid) => Promise.resolve(uid === myUid ? username : undefined),
+    () => Promise.resolve(0),
   );
 }
 
@@ -100,5 +104,39 @@ describe('torrent event spool', () => {
 
     const mode = statSync(spool).mode & 0o7777;
     expect(mode).toBe(0o1733); // sticky, others may write but not list
+  });
+
+  // one member's flood must not push everybody's work behind it: what goes
+  // over waits in the folder until their earlier events are handled
+  it('should_queue_no_more_than_a_members_share_of_events', async () => {
+    const writer = new TorrentEventSpoolWriter(dir);
+    for (let count = 0; count < MAX_PENDING_EVENTS_PER_MEMBER + 5; count += 1) {
+      writer.submit(submission);
+    }
+    const sweepWith = (pending: number) =>
+      new TorrentEventSpoolSweeper(
+        dir,
+        () => Promise.resolve('alice'),
+        () => Promise.resolve(pending),
+      ).sweep();
+
+    expect(await sweepWith(MAX_PENDING_EVENTS_PER_MEMBER)).toHaveLength(0);
+    expect(await sweepWith(MAX_PENDING_EVENTS_PER_MEMBER - 2)).toHaveLength(2);
+    expect(await sweepWith(0)).toHaveLength(MAX_PENDING_EVENTS_PER_MEMBER);
+    expect(readdirSync(dir)).toHaveLength(3);
+  });
+
+  it('should_drop_what_one_account_piles_up_past_any_real_use', async () => {
+    for (let count = 0; count < MAX_HELD_EVENTS_PER_ACCOUNT + 3; count += 1) {
+      writeFileSync(join(dir, `${String(count).padStart(6, '0')}.json`), '');
+    }
+
+    await new TorrentEventSpoolSweeper(
+      dir,
+      () => Promise.resolve('alice'),
+      () => Promise.resolve(MAX_PENDING_EVENTS_PER_MEMBER),
+    ).sweep();
+
+    expect(readdirSync(dir)).toHaveLength(MAX_HELD_EVENTS_PER_ACCOUNT);
   });
 });
