@@ -1,0 +1,28 @@
+#!/bin/sh
+# KoBox-managed, DO NOT EDIT (rendered declaratively).
+# What sshd runs for a member, whatever they asked for: SFTP, or rsync held to
+# their own home. Never a shell.
+asked=${SSH_ORIGINAL_COMMAND:-}
+
+note() {
+    logger -t kobox-ssh -p authpriv.notice -- \
+        "$1 for $(id -un): $(printf '%.300s' "$asked" | tr -cd '[:print:]')"
+}
+
+case "$asked" in
+    /usr/lib/openssh/sftp-server | internal-sftp)
+        exec /usr/lib/openssh/sftp-server
+        ;;
+    'rsync --server '*)
+        # -I: python reads nothing from the member's home
+        /usr/bin/python3 -I /usr/bin/rrsync -absolute -no-lock "$HOME"
+        ended=$?
+        [ "$ended" -eq 0 ] || note "rsync ended with $ended"
+        exit "$ended"
+        ;;
+    *)
+        note 'refused'
+        echo 'This account transfers files only: SFTP, or rsync over SSH.' >&2
+        exit 1
+        ;;
+esac

@@ -261,8 +261,53 @@ export const KOBOX_SFTP_GROUP = 'kobox-sftp';
 
 export const SSHD_DROPIN_PATH = '/etc/ssh/sshd_config.d/90-kobox.conf';
 
+export const MEMBER_SESSION_DIR = '/usr/local/lib/kobox-ssh';
+export const MEMBER_SESSION_PATH = `${MEMBER_SESSION_DIR}/member-session`;
+
+// What sshd runs for a member in place of what they ask. A NAS syncs over rsync
+// (QNAP's own backup knows no SFTP), so rsync is let through, held to the
+// member's home by rrsync, which ships with it. What is refused is logged: that
+// is how an operator learns what a member's program needs.
+export function renderMemberSession(): RenderedFile {
+  return {
+    path: MEMBER_SESSION_PATH,
+    content: `#!/bin/sh
+${MANAGED_HEADER}
+# What sshd runs for a member, whatever they asked for: SFTP, or rsync held to
+# their own home. Never a shell.
+asked=\${SSH_ORIGINAL_COMMAND:-}
+
+note() {
+    logger -t kobox-ssh -p authpriv.notice -- \\
+        "$1 for $(id -un): $(printf '%.300s' "$asked" | tr -cd '[:print:]')"
+}
+
+case "$asked" in
+    /usr/lib/openssh/sftp-server | internal-sftp)
+        exec /usr/lib/openssh/sftp-server
+        ;;
+    'rsync --server '*)
+        # -I: python reads nothing from the member's home
+        /usr/bin/python3 -I /usr/bin/rrsync -absolute -no-lock "$HOME"
+        ended=$?
+        [ "$ended" -eq 0 ] || note "rsync ended with $ended"
+        exit "$ended"
+        ;;
+    *)
+        note 'refused'
+        echo 'This account transfers files only: SFTP, or rsync over SSH.' >&2
+        exit 1
+        ;;
+esac
+`,
+    mode: '0755',
+    owner: 'root',
+    group: 'root',
+  };
+}
+
 // Hardening that can NEVER lock anyone out: root keeps key access, members keep
-// passwords, for SFTP only. A Port line is emitted only when the operator moved
+// passwords, for file transfer only. A Port line is emitted only when the operator moved
 // SSH: the drop-in must not fight the stock config.
 export function renderSshdDropin(sshPort: number): RenderedFile {
   return {
@@ -284,7 +329,10 @@ export function renderSshdDropin(sshPort: number): RenderedFile {
       // port forwarded to what listens on loopback. An operator's own account
       // (sudo) keeps its shell.
       `Match Group ${KOBOX_SFTP_GROUP},!sudo`,
-      '    ForceCommand internal-sftp',
+      `    ForceCommand ${MEMBER_SESSION_PATH}`,
+      // the member's own shell starts that command, and bash started by sshd
+      // reads ~/.bashrc, which they can upload: not past the first level
+      '    SetEnv SHLVL=1',
       '    DisableForwarding yes',
       // ends the block: nothing read after this file falls into it
       'Match all',

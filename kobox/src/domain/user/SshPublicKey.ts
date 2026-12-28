@@ -55,6 +55,8 @@ export class SshPublicKey {
   // The line written to authorized_keys, options first. `restrict` turns off
   // pty, agent, port and X11 forwarding; the forced command makes this a
   // file-transfer credential and nothing else, which is what the key is for.
+  // For a member who may sign in, sshd's own rule takes its place (see
+  // renderSshdDropin) and lets rsync through too.
   toAuthorizedKeysLine(): string {
     return `restrict,command="internal-sftp" ${this.type} ${this.body}${
       this.comment === '' ? '' : ` ${this.comment}`

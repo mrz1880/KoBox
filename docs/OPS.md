@@ -1022,9 +1022,11 @@ trusted for every port, as on MySB.
   changes on its own is declared as a dynamic hostname, looked up every five
   minutes. The page shows only the member's own list. Administrators manage
   every member's addresses and hostnames in **Network and security**.
-- A member's account opens file transfer (SFTP) and nothing else: no shell, no
-  rsync, no port forwarding. Root and the accounts in the `sudo` group keep
-  their shell.
+- A member's account opens file transfer and nothing else: SFTP, or rsync over
+  SSH held to their own home (a QNAP or Synology backup job). No shell, no port
+  forwarding, no rsync daemon mode (`host::module`). What a member's program was
+  refused is in `journalctl -t kobox-ssh`. Root and the accounts in the `sudo`
+  group keep their shell.
 - While no address is declared at all, SSH stays open to everyone: a fresh box
   must not shut out whoever is installing it.
 - Locked out of SSH because your address changed: sign in to the portal (the

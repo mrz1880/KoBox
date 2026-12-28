@@ -470,9 +470,10 @@ ${facts.hostnames.length === 0
 
 // A key is for a script on the member's own machine dropping torrent files in.
 // It is deliberately not a way in to a shell: KoBox writes the entry with
-// `restrict` and a forced internal-sftp command, so the key transfers files and
-// does nothing else. Saying that here is the difference between a member
-// understanding the limit and reporting it as a bug.
+// `restrict`, and sshd holds every member to file transfer whatever the key
+// says, so the key transfers files and does nothing else. Saying that here is
+// the difference between a member understanding the limit and reporting it as a
+// bug.
 function sshKeySection(viewer: Viewer, facts: AccessFacts): RawHtml {
   return html`<h2>${viewer.t('Your own SSH key')}</h2>
 ${facts.sshKey === undefined

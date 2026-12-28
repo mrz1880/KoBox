@@ -37,6 +37,7 @@ import {
   renderSmbConf,
   renderRutorrentUserConfig,
   renderRutorrentUsersInclude,
+  renderMemberSession,
   renderSshdDropin,
   renderMemberPortReservation,
   renderSysctlTweaks,
@@ -384,7 +385,8 @@ describe('installation rendering', () => {
 
     expect(lines.slice(members)).toEqual([
       'Match Group kobox-sftp,!sudo',
-      '    ForceCommand internal-sftp',
+      '    ForceCommand /usr/local/lib/kobox-ssh/member-session',
+      '    SetEnv SHLVL=1',
       '    DisableForwarding yes',
       'Match all',
     ]);
@@ -393,6 +395,13 @@ describe('installation rendering', () => {
       expect(lines.indexOf(setting), setting).toBeGreaterThan(-1);
       expect(lines.indexOf(setting), setting).toBeLessThan(members);
     }
+  });
+
+  it('should_render_what_a_member_session_may_run_golden', () => {
+    const file = renderMemberSession();
+
+    expect(file.path).toBe('/usr/local/lib/kobox-ssh/member-session');
+    expectGolden('member-session.golden', file.content);
   });
 
   it('should_emit_a_port_line_only_when_the_ssh_port_differs', () => {
@@ -753,6 +762,7 @@ describe('installation rendering: who may read and run each file', () => {
     ['firewall unit', () => renderFirewallBootUnit(), '0644', 'root', 'root'],
     ['worker env', () => renderWorkerEnv(new Map()), '0600', 'root', 'root'],
     ['sshd drop-in', () => renderSshdDropin(22), '0600', 'root', 'root'],
+    ['member session', () => renderMemberSession(), '0755', 'root', 'root'],
     ['sysctl tweaks', () => renderSysctlTweaks(), '0644', 'root', 'root'],
     ['nginx vhost', () => renderNginxVhost({ portalPort: 8189 }), '0644', 'root', 'root'],
     ['nfs config', () => renderNfsConf(), '0644', 'root', 'root'],
