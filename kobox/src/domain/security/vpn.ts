@@ -19,6 +19,8 @@ export const VPN_PROFILES_BASE = '/etc/kobox/vpn-profiles';
 // The non-root system group the portal process runs under; it owns the
 // rendered .ovpn profiles so the portal can stream them (Phase 6).
 export const PORTAL_GROUP = 'kobox-portal';
+// and the account of the same name
+export const PORTAL_ACCOUNT = PORTAL_GROUP;
 
 // EC PKI (easy-rsa EASYRSA_ALGO=ec): no dh.pem exists anywhere — the server
 // runs `dh none` and OpenVPN negotiates ECDHE.
@@ -48,6 +50,18 @@ const VARIANT_SHAPES: Record<VpnVariant, VariantShape> = {
   tun: { dev: 'tun', redirectGateway: false },
   tap: { dev: 'tap', redirectGateway: false },
 };
+
+/**
+ * Whether the server holds a client to the address it was given. A tun server
+ * drops a packet from any other source; a tap one carries ethernet frames, so a
+ * client there takes the address it wants, another member's included.
+ *
+ * @param variant the tunnel
+ * @returns true when a source address proves who the client is
+ */
+export function bindsClientAddress(variant: VpnVariant): boolean {
+  return VARIANT_SHAPES[variant].dev === 'tun';
+}
 
 function portOf(variant: VpnVariant, vpn: VpnSettings): number {
   if (variant === 'tun-gw') {
@@ -143,6 +157,23 @@ export function renderOpenVpnClientAddress(
   };
 }
 
+// A suspended member keeps their certificate: `disable` is what makes the
+// server refuse it, and resuming them writes the address back.
+export function renderOpenVpnClientRefusal(username: Username, variant: VpnVariant): RenderedFile {
+  return {
+    path: `${vpnClientAddressDir(variant)}/${username.value}`,
+    content: [
+      managedHeader('#', `${username.value} is suspended, no ${variant} tunnel`),
+      'disable',
+      '',
+    ].join('\n'),
+    // read by the server after it has dropped to nobody
+    mode: '0644',
+    owner: 'root',
+    group: 'root',
+  };
+}
+
 export function renderOpenVpnClientProfile(
   username: Username,
   variant: VpnVariant,
@@ -179,8 +210,8 @@ export function renderOpenVpnClientProfile(
     ].join('\n'),
     mode: '0640',
     owner: 'root',
-    // the portal (kobox-portal group) streams these on /access/ovpn; the
-    // chrooted user never reaches the filesystem path directly (Phase 6)
+    // the portal (kobox-portal group) streams these on /access/ovpn; a
+    // member has no right to read the file itself (Phase 6)
     group: PORTAL_GROUP,
   };
 }

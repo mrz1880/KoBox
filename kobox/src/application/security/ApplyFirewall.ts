@@ -51,21 +51,26 @@ export class ApplyFirewall {
         username: user.username,
         uid,
         rtorrentPort: user.rtorrentPort.value,
+        scgiPort: user.scgiPort.value,
         addresses: allAddresses
           .filter((address) => address.username.equals(user.username))
-          .map((address) => address.ip),
+          .map((address) => address.ip)
+          // a row older than the rule may hold a private one
+          .filter((ip) => ip.isPublic),
       });
     }
 
     // the rule referencing the set only renders when the set exists — an
     // iptables-restore naming a missing ipset would refuse the whole ruleset
     const blocklistSet = await ipset.ensureBlocklistSet();
+    const portalUid = await identity.portalUid();
     const policy = FirewallPolicy.create({
       sshPort: settings.sshPort,
       portalPort: settings.portalPort,
       vpn: settings.vpn,
       users: firewallUsers,
       blocklistSet,
+      ...(portalUid !== undefined && { portalUid }),
     });
     const outcome = await firewall.apply(renderFirewallRules(policy));
     // re-ensured every run (a Docker restart can rebuild the shared nat

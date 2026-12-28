@@ -1,6 +1,6 @@
 import type { Role } from '../../domain/portal/Role.js';
-import { isLocked, sessionExpiry } from '../../domain/portal/policy.js';
-import { recordLoginFailure } from './loginFailures.js';
+import { sessionExpiry } from '../../domain/portal/policy.js';
+import { checkPassword } from './guesses.js';
 import type {
   LoginAttemptsPort,
   PortalCredentialsPort,
@@ -52,20 +52,19 @@ export class Login {
     const { users, credentials, sessions, attempts, tokens, hasher } = this.deps;
     const { username, password, now } = command;
 
-    const attempt = await attempts.get(username);
-    if (isLocked(attempt?.lockedUntil, now)) {
-      return { ok: false, reason: 'locked' };
-    }
-
     const user = await users.findByUsername(username);
     const stored = await credentials.find(username);
 
     // Always run a verify — against the real hash if the account exists, a dummy
     // otherwise — so an unknown username costs the same as a wrong password and
     // cannot be enumerated by timing.
-    const ok = await hasher.verify(password, stored?.passwordHash ?? DUMMY_HASH);
-    if (user === undefined || stored === undefined || !ok) {
-      await recordLoginFailure(attempts, username, attempt?.failures ?? 0, now);
+    const known = user === undefined ? undefined : stored;
+    const against = known?.passwordHash ?? DUMMY_HASH;
+    const check = await checkPassword({ attempts, hasher }, { username, password, against, now });
+    if (check === 'locked') {
+      return { ok: false, reason: 'locked' };
+    }
+    if (user === undefined || known === undefined || check === 'wrong') {
       return { ok: false, reason: 'invalid-credentials' };
     }
 
@@ -75,8 +74,12 @@ export class Login {
       return { ok: false, reason: 'suspended' };
     }
 
-    await attempts.clear(username);
-    const awaitingCode = stored.twoStep !== undefined;
+    const awaitingCode = known.twoStep !== undefined;
+    // half a sign-in clears nothing: whoever knows the password would wipe
+    // their wrong codes by signing in again
+    if (!awaitingCode) {
+      await attempts.clear(username);
+    }
     const token = tokens.generate();
     const csrfToken = tokens.generate();
     await sessions.create({
@@ -88,6 +91,6 @@ export class Login {
       // the password alone opens nothing for a member with two-step sign-in
       awaitingCode,
     });
-    return { ok: true, token, csrfToken, role: stored.role, awaitingCode };
+    return { ok: true, token, csrfToken, role: known.role, awaitingCode };
   }
 }

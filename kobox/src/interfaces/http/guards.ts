@@ -5,7 +5,7 @@ import { browserLanguage } from './browserLanguage.js';
 import { html } from './html.js';
 import { page, type Reader, type Viewer } from './views/layout.js';
 import { translatorFor } from './views/messages.js';
-import { secondStepRequired } from '../../domain/portal/policy.js';
+import { mayAdminister } from '../../domain/portal/policy.js';
 import type { AwaitJob } from '../../application/jobs/AwaitJob.js';
 import type { JobProgressPort, JobState } from '../../application/jobs/JobProgressPort.js';
 
@@ -156,7 +156,7 @@ export function buildGuards(authenticate: Authenticate, now: () => string): Guar
     session: AuthenticatedSession,
     reply: FastifyReply,
   ): Promise<AuthenticatedSession | undefined> => {
-    if (secondStepRequired(session.role) && !session.hasTwoStep) {
+    if (!mayAdminister(session)) {
       await reply
         .code(303)
         .header('location', `/access?flash=${encodeURIComponent(TWO_STEP_FIRST)}#two-step`)

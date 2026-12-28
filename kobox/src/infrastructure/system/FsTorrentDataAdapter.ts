@@ -5,6 +5,7 @@ import type { TorrentDataPort } from '../../domain/space/ports.js';
 import { WatchDir } from '../../domain/torrent/WatchDir.js';
 import { homeOf } from '../../domain/user/homeDirectory.js';
 import type { Username } from '../../domain/user/Username.js';
+import { asMember } from './asMember.js';
 import { runOrThrow, type CommandRunner } from './CommandRunner.js';
 
 // Every torrent of a member lands under the root watch directory's complete
@@ -54,9 +55,9 @@ export class FsTorrentDataAdapter implements TorrentDataPort {
     }
     // -f: a path already gone is what the caller asked for; never crossing
     // into another mounted filesystem keeps a mount inside the tree out of it
-    await runOrThrow(this.runner, {
-      command: 'runuser',
-      args: ['-u', username.value, '--', 'rm', '-rf', '--one-file-system', '--', physical],
-    });
+    await runOrThrow(
+      this.runner,
+      asMember(username, 'rm', ['-rf', '--one-file-system', '--', physical]),
+    );
   }
 }

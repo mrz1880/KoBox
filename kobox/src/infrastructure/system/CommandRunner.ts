@@ -5,8 +5,8 @@ export interface CommandRequest {
   readonly args: readonly string[];
   readonly stdin?: string;
   readonly timeoutMs?: number; // default 60 s; network probes want much less
-  // Overlay merged over process.env (apt wants DEBIAN_FRONTEND, easy-rsa its
-  // EASYRSA_* family). Still argv-only: no shell is ever involved.
+  // Overlay merged over the child's environment (apt wants DEBIAN_FRONTEND,
+  // easy-rsa its EASYRSA_* family). Still argv-only: no shell is ever involved.
   readonly env?: Readonly<Record<string, string>>;
   // working directory of the child; the parent's when absent
   readonly cwd?: string;
@@ -60,6 +60,17 @@ export async function runAllowing(
   return result;
 }
 
+// The worker's own environment holds its secrets (worker.env, which only root
+// may read). A command that changes account starts from nothing but where to
+// find programs; runuser itself sets HOME, USER and SHELL.
+function environmentOf(request: CommandRequest): NodeJS.ProcessEnv {
+  const inherited =
+    request.command === 'runuser'
+      ? { PATH: process.env.PATH, LANG: process.env.LANG }
+      : process.env;
+  return { ...inherited, ...request.env };
+}
+
 export class ExecFileRunner implements CommandRunner {
   run(request: CommandRequest): Promise<CommandResult> {
     const timeoutMs = request.timeoutMs ?? 60_000;
@@ -70,7 +81,7 @@ export class ExecFileRunner implements CommandRunner {
         {
           encoding: 'utf8',
           timeout: timeoutMs,
-          ...(request.env !== undefined && { env: { ...process.env, ...request.env } }),
+          env: environmentOf(request),
           ...(request.cwd !== undefined && { cwd: request.cwd }),
         },
         (error, stdout, stderr) => {

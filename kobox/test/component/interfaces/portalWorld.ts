@@ -6,6 +6,7 @@ import type { ClaimedJob, JobQueuePort } from '../../../src/application/jobs/Job
 import { Authenticate } from '../../../src/application/portal/Authenticate.js';
 import { AuthenticateApp } from '../../../src/application/portal/AuthenticateApp.js';
 import { IssueAppToken } from '../../../src/application/portal/IssueAppToken.js';
+import { ConfirmCurrentPassword } from '../../../src/application/portal/ConfirmCurrentPassword.js';
 import { Login } from '../../../src/application/portal/Login.js';
 import { Logout } from '../../../src/application/portal/Logout.js';
 import { Password } from '../../../src/domain/user/Password.js';
@@ -236,9 +237,9 @@ export async function buildPortalWorld(
     nowMs: () => Date.parse(`${NOW.replace(' ', 'T')}Z`),
     issueAppToken: new IssueAppToken({ credentials, appTokens, tokens, clock: () => NOW }),
     authenticateApp: new AuthenticateApp({
+      users,
       credentials,
       appTokens,
-      attempts,
       tokens,
       clock: () => NOW,
     }),
@@ -248,7 +249,7 @@ export async function buildPortalWorld(
     jobProgress: queue,
     // the recording worker answers at once: there is nothing to wait for
     awaitJob: new AwaitJob({ progress: queue, pause: () => Promise.resolve(), patienceMs: 0, everyMs: 1 }),
-    hasher,
+    confirmCurrentPassword: new ConfirmCurrentPassword(authDeps),
     passwords,
     inviteMember: new InviteMember(linkDeps),
     sendPasswordLink: new SendPasswordLink(linkDeps),

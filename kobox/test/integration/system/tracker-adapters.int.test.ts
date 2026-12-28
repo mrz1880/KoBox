@@ -29,7 +29,12 @@ interface Keypair {
   readonly certPath: string;
 }
 
-function generateSelfSigned(dir: string, cn: string, san?: string): Keypair {
+function generateSelfSigned(
+  dir: string,
+  cn: string,
+  san?: string,
+  basicConstraints?: string,
+): Keypair {
   const keyPath = join(dir, 'key.pem');
   const certPath = join(dir, 'cert.pem');
   execFileSync('openssl', [
@@ -48,6 +53,9 @@ function generateSelfSigned(dir: string, cn: string, san?: string): Keypair {
     `/CN=${cn}`,
     // node's https client verifies SAN, not CN
     ...(san !== undefined ? ['-addext', `subjectAltName=${san}`] : []),
+    ...(basicConstraints !== undefined
+      ? ['-addext', `basicConstraints=${basicConstraints}`]
+      : []),
   ]);
   return { keyPath, certPath };
 }
@@ -106,7 +114,12 @@ describe.skipIf(!onDebianAsRoot)('CertStoreAdapter against a real CApath', () =>
   it('should_install_and_rehash_producing_hash_links', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'kobox-capath-'));
     try {
-      const { certPath } = generateSelfSigned(dir, 'tracker.example.org');
+      const { certPath } = generateSelfSigned(
+        dir,
+        'tracker.example.org',
+        'DNS:tracker.example.org',
+        'critical,CA:FALSE',
+      );
       const store = new CertStoreAdapter(
         new RtorrentConfigAdapter(runner),
         runner,

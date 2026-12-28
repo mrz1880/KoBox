@@ -43,6 +43,12 @@ export class KnownHosts {
     ];
   }
 
+  // For a contact made as the member, from a copy of the recorded identities:
+  // nothing new is accepted there, since it could not be recorded.
+  sshOptionsFrom(copy: string): readonly string[] {
+    return ['-o', 'StrictHostKeyChecking=yes', '-o', `UserKnownHostsFile=${copy}`];
+  }
+
   // The member accepts the identity their machine presents now: the recorded
   // one goes, and the next contact records the new one as a first contact.
   async forget(destination: SyncDestination): Promise<void> {
@@ -73,7 +79,7 @@ export class KnownHosts {
     }
   }
 
-  private fileOf(username: Username): string {
+  fileOf(username: Username): string {
     return `${this.dir}/${username.value}.known_hosts`;
   }
 }

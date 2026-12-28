@@ -13,6 +13,9 @@ on:
   # block a docs-only PR forever. The changes job decides instead.
   pull_request:
 
+permissions:
+  contents: read
+
 defaults:
   run:
     working-directory: kobox
@@ -25,7 +28,7 @@ jobs:
     outputs:
       code: ${{ steps.diff.outputs.code }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
       # push to main is already filtered by paths; a pull request is compared
@@ -49,11 +52,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           package_json_file: kobox/package.json
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
           cache: pnpm
@@ -71,7 +74,7 @@ jobs:
     needs: changes
     if: github.event_name != 'push' && needs.changes.outputs.code == 'true'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       # The steps go through the Makefile, as in local runs: one definition of
       # each command, and the compose project name the Makefile derives.
       - name: Build and boot the Debian 13 systemd container

@@ -378,10 +378,9 @@ describe('JournaldSshAuthAdapter', () => {
     expect(call?.command).toBe('journalctl');
     expect(call?.args).toContain('--since');
     expect(call?.args).toContain('-60min');
-    // match by syslog identifier, not unit: it catches the real sshd AND
-    // journal entries emitted by fixtures (systemd-cat -t sshd)
-    expect(call?.args).toContain('--identifier');
-    expect(call?.args).toContain('sshd');
+    // an identifier is anybody's to choose: the uid says it was sshd
+    expect(call?.args.join(' ')).toContain('--identifier sshd --identifier sshd-session');
+    expect(call?.args).toContain('_UID=0');
   });
 
   it('should_treat_the_no_entries_exit_code_as_zero', async () => {

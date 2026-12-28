@@ -39,6 +39,19 @@ const settings = {
   },
 } as const;
 
+// journald takes the unit from the cgroup of whoever writes: the only way to
+// log as ssh.service is to be root and join it
+function logAsSshd(message: string): void {
+  execFileSync(
+    'sh',
+    [
+      '-c',
+      'echo $$ > "/sys/fs/cgroup$(systemctl show -p ControlGroup --value ssh.service)/cgroup.procs" && exec systemd-cat -t sshd-session',
+    ],
+    { input: message },
+  );
+}
+
 function testPolicy(): FirewallPolicy {
   return FirewallPolicy.create({
     ...settings,
@@ -47,6 +60,7 @@ function testPolicy(): FirewallPolicy {
         username: Username.parse('kbxsecuser'),
         uid: 44201,
         rtorrentPort: 46001,
+        scgiPort: 52001,
         addresses: [],
       },
     ],
@@ -157,10 +171,11 @@ describe.skipIf(!inContainerAsRoot)('security adapters against the real containe
   }, 30_000);
 
   it('should_count_fixture_publickey_lines_from_the_real_journal', async () => {
+    execFileSync('systemctl', ['start', 'ssh']);
     for (let i = 0; i < 3; i += 1) {
-      execFileSync('systemd-cat', ['-t', 'sshd'], {
-        input: `Accepted publickey for kbxsecuser from 203.0.113.55 port ${String(51000 + i)} ssh2: RSA SHA256:fixture`,
-      });
+      logAsSshd(
+        `Accepted publickey for kbxsecuser from 203.0.113.55 port ${String(51000 + i)} ssh2: RSA SHA256:fixture`,
+      );
     }
     // journald flush is asynchronous
     execFileSync('journalctl', ['--sync']);

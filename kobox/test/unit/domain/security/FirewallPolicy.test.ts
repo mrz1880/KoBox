@@ -29,12 +29,14 @@ const users: readonly FirewallUser[] = [
     username: Username.parse('bob'),
     uid: 1002,
     rtorrentPort: 45002,
+    scgiPort: 51102,
     addresses: [IpAddress.parse('198.51.100.9')],
   },
   {
     username: Username.parse('alice'),
     uid: 1001,
     rtorrentPort: 45001,
+    scgiPort: 51101,
     addresses: [IpAddress.parse('198.51.100.7'), IpAddress.parse('192.0.2.42')],
   },
 ];
@@ -123,6 +125,7 @@ describe('FirewallPolicy', () => {
         () => FirewallPolicy.create({ ...settings, vpn: { ...settings.vpn, tapPort: 0 }, users: [] }),
       ],
       ['rtorrentPort of bob', () => policyWith([{ ...users[0]!, rtorrentPort: 65536 }])],
+      ['scgiPort of bob', () => policyWith([{ ...users[0]!, scgiPort: 0 }])],
     ];
     for (const [what, create] of cases) {
       expect(create).toThrow(`invalid firewall policy: ${what} must be a port in 1-65535`);
@@ -221,6 +224,35 @@ describe('renderFirewallRules', () => {
     expect(content).not.toMatch(/-A OUTPUT .*-j (DROP|REJECT)/);
   });
 
+  it('should_let_only_the_member_and_the_box_services_open_a_control_port', () => {
+    const lines = renderFirewallRules(
+      FirewallPolicy.create({ ...settings, users, portalUid: 990 }),
+    ).content.split('\n');
+
+    // in this order: what returns is let through, the last rule refuses the rest
+    expect(lines.filter((line) => line.startsWith('-A kobox-scgi '))).toEqual([
+      '-A kobox-scgi -m owner --uid-owner root -j RETURN',
+      '-A kobox-scgi -m owner --uid-owner www-data -j RETURN',
+      '-A kobox-scgi -m owner --uid-owner 990 -j RETURN',
+      '-A kobox-scgi -p tcp --dport 51101 -m owner --uid-owner 1001 -j RETURN',
+      '-A kobox-scgi -p tcp --dport 51101 -j REJECT --reject-with tcp-reset',
+      '-A kobox-scgi -p tcp --dport 51102 -m owner --uid-owner 1002 -j RETURN',
+      '-A kobox-scgi -p tcp --dport 51102 -j REJECT --reject-with tcp-reset',
+      '-A kobox-scgi -p tcp --dport 8190 -j REJECT --reject-with tcp-reset', // the portal, past nginx
+    ]);
+    // new loopback connections only, ahead of the metering
+    const jump = lines.indexOf('-A OUTPUT -o lo -p tcp --syn -j kobox-scgi');
+    expect(jump).toBeGreaterThan(-1);
+    expect(jump).toBeLessThan(lines.indexOf('-A OUTPUT -j kobox-meter-out'));
+  });
+
+  it('should_name_no_portal_account_while_the_portal_is_not_installed', () => {
+    // one unknown account makes iptables-restore refuse the whole file
+    const content = renderFirewallRules(policyWith(users)).content;
+    expect(content).not.toContain('undefined');
+    expect(content).not.toContain('kobox-portal');
+  });
+
   it('should_drop_blocklisted_sources_after_the_lifelines_when_the_ipset_is_available', () => {
     // pgl retired (Phase 5): the kernel enforcement is one match-set rule
     const lines = renderFirewallRules(policyWith(users, { blocklistSet: true })).content.split('\n');
@@ -277,24 +309,26 @@ describe('renderFirewallRules', () => {
 
   it('should_open_nfs_and_samba_to_the_vpn_tunnels_and_never_to_the_internet', () => {
     const lines = renderFirewallRules(policyWith(users)).content.split('\n');
-    const fileSharing = lines.filter((line) =>
-      /--dport (111|2049|445|${String(NFS_MOUNTD_PORT)}) /.test(line),
-    );
+    const nfs = [
+      '-p tcp --dport 111',
+      '-p udp --dport 111',
+      '-p tcp --dport 2049',
+      `-p tcp --dport ${String(NFS_MOUNTD_PORT)}`,
+      `-p udp --dport ${String(NFS_MOUNTD_PORT)}`,
+    ];
+    const samba = '-p tcp --dport 445';
+    const expected = [
+      ...['10.0.0.0/24', '10.0.1.0/24'].flatMap((subnet) =>
+        [...nfs, samba].map((match) => `-A INPUT -s ${subnet} ${match} -j ACCEPT`),
+      ),
+      // a tap client picks its own address, which is all NFS goes by
+      `-A INPUT -s 10.0.2.0/24 ${samba} -j ACCEPT`,
+    ];
 
-    for (const subnet of ['10.0.0.0/24', '10.0.1.0/24', '10.0.2.0/24']) {
-      for (const rule of [
-        `-p tcp --dport 111 `,
-        `-p udp --dport 111 `,
-        `-p tcp --dport 2049 `,
-        `-p tcp --dport ${String(NFS_MOUNTD_PORT)} `,
-        `-p udp --dport ${String(NFS_MOUNTD_PORT)} `,
-        `-p tcp --dport 445 `,
-      ]) {
-        expect(lines).toContain(`-A INPUT -s ${subnet} ${rule}-j ACCEPT`);
-      }
-    }
-    // every one of them names a tunnel as its source
-    expect(fileSharing.every((line) => / -s 10\.0\.[012]\.0\/24 /.test(line))).toBe(true);
+    const fileSharing = lines.filter((line) =>
+      new RegExp(`--dport (111|2049|445|${String(NFS_MOUNTD_PORT)}) `).test(line),
+    );
+    expect([...fileSharing].sort()).toEqual([...expected].sort());
   });
 
   it('should_own_only_the_filter_table', () => {

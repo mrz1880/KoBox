@@ -81,6 +81,28 @@ describe('RenderOpenVpn', () => {
     );
   });
 
+  it('should_refuse_a_member_while_suspended_and_give_the_address_back_on_resume', async () => {
+    const alice = await users.save(aUser().build());
+    const uc = useCase(true);
+    await uc.execute();
+    const path = '/etc/openvpn/server/kobox-ccd-tun/alice';
+    const granted = files.contentAt(path);
+    reload.reloads.length = 0;
+
+    await users.save(alice.suspend().user);
+    await uc.execute();
+
+    expect(files.contentAt(path)).toMatch(/^disable$/m);
+    expect(files.contentAt(path)).not.toContain('ifconfig-push');
+    // the restart is what ends the tunnel they have open
+    expect(reload.reloads).toContain('openvpn');
+
+    await users.save(alice);
+    await uc.execute();
+
+    expect(files.contentAt(path)).toBe(granted);
+  });
+
   it('should_reload_openvpn_when_a_server_config_changed', async () => {
     // a fresh render writes the three server configs (the CRL directive lands
     // here) — the servers must reload to pick it up

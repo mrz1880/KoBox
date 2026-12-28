@@ -3,6 +3,7 @@ import type { Username } from '../../domain/user/Username.js';
 import type {
   NotificationPort,
   ServiceControlPort,
+  ServiceLoginPort,
   SftpPort,
   SystemAccountPort,
   UserRepository,
@@ -20,6 +21,7 @@ interface Deps {
   readonly services: ServiceControlPort;
   readonly notifications: NotificationPort;
   readonly sessions: SessionStorePort;
+  readonly logins: readonly ServiceLoginPort[];
 }
 
 // Reversible suspension (issue #39): cut all access, keep account and data.
@@ -29,7 +31,7 @@ export class SuspendUser {
   constructor(private readonly deps: Deps) {}
 
   async execute(command: SuspendUserCommand): Promise<void> {
-    const { repo, accounts, sftp, services, notifications, sessions } = this.deps;
+    const { repo, accounts, sftp, services, notifications, sessions, logins } = this.deps;
 
     const user = await repo.findByUsername(command.username);
     if (!user) {
@@ -46,6 +48,11 @@ export class SuspendUser {
     await repo.save(suspended);
     if (event) {
       await notifications.notify(event);
+    }
+    // last: a service that does not answer fails the job, with everything
+    // KoBox decides alone already closed
+    for (const login of logins) {
+      await login.suspend(suspended.username);
     }
   }
 }

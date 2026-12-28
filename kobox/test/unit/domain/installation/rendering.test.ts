@@ -378,6 +378,23 @@ describe('installation rendering', () => {
     expectGolden('sshd_config.d-90-kobox.conf.golden', file.content);
   });
 
+  it('should_hold_members_to_file_transfer_and_leave_every_other_account_its_shell', () => {
+    const lines = renderSshdDropin(2222).content.trimEnd().split('\n');
+    const members = lines.indexOf('Match Group kobox-sftp,!sudo');
+
+    expect(lines.slice(members)).toEqual([
+      'Match Group kobox-sftp,!sudo',
+      '    ForceCommand internal-sftp',
+      '    DisableForwarding yes',
+      'Match all',
+    ]);
+    // the settings of the whole service stay outside the block
+    for (const setting of ['Port 2222', 'PermitRootLogin prohibit-password']) {
+      expect(lines.indexOf(setting), setting).toBeGreaterThan(-1);
+      expect(lines.indexOf(setting), setting).toBeLessThan(members);
+    }
+  });
+
   it('should_emit_a_port_line_only_when_the_ssh_port_differs', () => {
     expect(renderSshdDropin(2222).content).toContain('Port 2222');
   });
@@ -920,3 +937,24 @@ describe('installation rendering: sshd port', () => {
   });
 });
 
+describe('what nginx tells the portal and serves for it', () => {
+  const vhost = renderNginxVhost({ portalPort: 8189 }).content;
+  const locationOf = (name: string): string =>
+    vhost.slice(vhost.indexOf(`location ${name} {`)).split('\n    }')[0] ?? '';
+
+  // the portal logs a refused token with this address, and fail2ban bans it: a
+  // header the visitor wrote themselves would have somebody else banned
+  it.each(['= /internal/auth', '= /internal/auth/rpc', '= /internal/auth/admin', '= /internal/auth/session'])(
+    'should_give_the_address_of_the_visitor_and_never_their_own_header_in_%s',
+    (name) => {
+      expect(locationOf(name)).toContain('proxy_set_header X-Forwarded-For $remote_addr;');
+    },
+  );
+
+  // nginx drops the headers of the portal's answer when it streams the file
+  it('should_keep_a_browser_from_guessing_the_type_of_a_download', () => {
+    expect(locationOf('~ ^/internal-media/([^/]+)/(.+)$')).toContain(
+      'add_header X-Content-Type-Options nosniff always;',
+    );
+  });
+});

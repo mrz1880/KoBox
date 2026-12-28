@@ -42,6 +42,7 @@ import { InMemoryUserRepository } from '../../../../src/infrastructure/persisten
 import { InMemoryVolumeSampleRepository } from '../../../../src/infrastructure/persistence/InMemoryVolumeSampleRepository.js';
 import { FakePasswordHasher } from '../../../../src/infrastructure/system/fakes/FakePasswordHasher.js';
 import { FakeServiceLogin } from '../../../../src/infrastructure/system/fakes/FakeServiceLogin.js';
+import { FakeMemberRecords } from '../../../../src/infrastructure/system/fakes/FakeMemberRecords.js';
 import { FakeNotifications } from '../../../../src/infrastructure/system/fakes/FakeNotifications.js';
 import { FakeQuota } from '../../../../src/infrastructure/system/fakes/FakeQuota.js';
 import { FakeQuotaGauges } from '../../../../src/infrastructure/system/fakes/FakeQuotaGauges.js';
@@ -138,6 +139,7 @@ interface World {
   links: InMemoryPasswordLinkRepository;
   samba: FakeServiceLogin;
   nextcloud: FakeServiceLogin;
+  records: FakeMemberRecords;
   createUser: CreateUser;
   deleteUser: DeleteUser;
   changePassword: ChangePassword;
@@ -183,7 +185,7 @@ beforeEach(() => {
   const watched: World['watched'] = [];
   const deps = {
     repo, accounts, quota, sftp, services, notifications, credentials, appTokens, sessions,
-    clock, hasher, logins: [samba, nextcloud], links,
+    clock, hasher, logins: [samba, nextcloud], links, records: new FakeMemberRecords(),
   };
   world = {
     ...deps,
@@ -452,6 +454,14 @@ describe('DeleteUser', () => {
     expect(await world.links.latest(alice)).toBeUndefined();
   });
 
+  it('should_forget_what_was_recorded_under_the_name', async () => {
+    await world.createUser.execute(createUserCommand());
+
+    await world.deleteUser.execute({ username: alice });
+
+    expect(world.records.forgotten).toEqual(['alice']);
+  });
+
   it('should_reject_deleting_an_unknown_user', async () => {
     await expect(world.deleteUser.execute({ username: alice })).rejects.toThrow(UserNotFoundError);
   });
@@ -642,6 +652,30 @@ describe('SuspendUser / ResumeUser', () => {
       type: 'UserResumed',
       username: 'alice',
     });
+  });
+
+  it('should_close_every_service_login_on_suspend_and_open_it_with_the_same_password_on_resume', async () => {
+    await world.createUser.execute(createUserCommand());
+
+    await world.suspendUser.execute({ username: alice });
+    expect([world.samba, world.nextcloud].map((login) => login.isSuspended(alice))).toEqual([true, true]);
+
+    await world.resumeUser.execute({ username: alice });
+    expect([world.samba, world.nextcloud].map((login) => login.isSuspended(alice))).toEqual([false, false]);
+    expect(world.samba.passwordOf(alice)).toBe(aPassword.reveal());
+  });
+
+  // setting a password unlocks a Unix account and may enable a Samba one
+  it('should_keep_a_suspended_member_out_when_their_password_changes', async () => {
+    await world.createUser.execute(createUserCommand());
+    await world.suspendUser.execute({ username: alice });
+    await world.accounts.unlockAccount(alice);
+    await world.samba.resume(alice);
+
+    await world.changePassword.execute({ username: alice, password: Password.parse('another horse battery') });
+
+    expect(await world.accounts.isLocked(alice)).toBe(true);
+    expect(world.samba.isSuspended(alice)).toBe(true);
   });
 
   it('should_kill_live_portal_sessions_on_suspend', async () => {

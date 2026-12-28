@@ -22,8 +22,10 @@ const WORKER = 'dist/interfaces/worker/main.js';
 const DYN_HOST = 'dyn.example.org';
 const NTFY_HOST = 'ntfy.example.net';
 const NTFY_PORT = 8446;
-const FIXTURE_IP = '127.0.0.2';
-const CHANGED_IP = '127.0.0.4';
+const NTFY_IP = '127.0.0.2';
+// public ones: a private answer is never trusted
+const HOME_IP = '203.0.113.21';
+const CHANGED_IP = '203.0.113.22';
 const RULES_PATH = '/etc/kobox/firewall.rules';
 const JAIL_PATH = '/etc/fail2ban/jail.d/kobox.local';
 
@@ -81,9 +83,10 @@ function setHostsEntry(host: string, ip: string): void {
   writeFileSync('/etc/hosts', `${cleaned.trimEnd()}\n${ip} ${host}\n`);
 }
 
+// as root, like sshd: a line of anybody else's is not counted
 function floodJournal(count: number): void {
   for (let i = 0; i < count; i += 1) {
-    execFileSync('systemd-cat', ['-t', 'sshd'], {
+    execFileSync('systemd-cat', ['-t', 'sshd-session'], {
       input: `Accepted publickey for ${USER} from 203.0.113.55 port ${String(50000 + i)} ssh2: RSA SHA256:e2efixture`,
     });
   }
@@ -104,7 +107,7 @@ describe.skipIf(!onDebianAsRoot)('E2E: security & network — the user-h slice',
     originalHosts = readFileSync('/etc/hosts', 'utf8');
 
     sh('bash', ['docker/e2e-setup.sh'], { env: process.env });
-    setHostsEntry(DYN_HOST, FIXTURE_IP);
+    setHostsEntry(DYN_HOST, HOME_IP);
     sh('systemctl', ['start', 'ssh']); // the lifeline the guard probes
 
     // fixture PKI tree (easy-rsa shape) for the client profile render
@@ -126,7 +129,7 @@ describe.skipIf(!onDebianAsRoot)('E2E: security & network — the user-h slice',
         response.end();
       });
     });
-    await new Promise<void>((resolve) => ntfyServer?.listen(NTFY_PORT, FIXTURE_IP, resolve));
+    await new Promise<void>((resolve) => ntfyServer?.listen(NTFY_PORT, NTFY_IP, resolve));
 
     env = {
       ...process.env,
@@ -212,9 +215,9 @@ describe.skipIf(!onDebianAsRoot)('E2E: security & network — the user-h slice',
     kobox(['resolve-dyndns']);
     await drainQueue(); // resolve + chained render-whitelist/apply-firewall/render-fail2ban
 
-    expect(readFileSync(JAIL_PATH, 'utf8')).toContain(FIXTURE_IP);
+    expect(readFileSync(JAIL_PATH, 'utf8')).toContain(HOME_IP);
     expect(readFileSync(RULES_PATH, 'utf8')).toContain(
-      `-A INPUT -s ${FIXTURE_IP} -m comment --comment "kobox:trusted:${USER}" -j ACCEPT`,
+      `-A INPUT -s ${HOME_IP} -m comment --comment "kobox:trusted:${USER}" -j ACCEPT`,
     );
 
     // the home IP moves (the DynamicAddressResolver replacement at work)
@@ -226,7 +229,7 @@ describe.skipIf(!onDebianAsRoot)('E2E: security & network — the user-h slice',
     expect(readFileSync(RULES_PATH, 'utf8')).toContain(`-A INPUT -s ${CHANGED_IP}`);
     // the old address left the LIVE trust surface (allow.p2p died with pgl:
     // the firewall's trusted accepts ARE the member allow-list now)
-    expect(readFileSync(RULES_PATH, 'utf8')).not.toContain(`-A INPUT -s ${FIXTURE_IP}`);
+    expect(readFileSync(RULES_PATH, 'utf8')).not.toContain(`-A INPUT -s ${HOME_IP}`);
     const row = dbRow('SELECT * FROM user_addresses WHERE check_by = ?', 'hostname');
     expect(row?.hostname).toBe(DYN_HOST);
     expect(row?.ipv4).toBe(CHANGED_IP);

@@ -1,4 +1,4 @@
-import { stat } from 'node:fs/promises';
+import { lstat } from 'node:fs/promises';
 import type { LocalPath } from '../../domain/sync/LocalPath.js';
 import type { LocalFileFactsPort } from '../../domain/sync/ports.js';
 
@@ -8,7 +8,7 @@ import type { LocalFileFactsPort } from '../../domain/sync/ports.js';
 export class FsLocalFileFacts implements LocalFileFactsPort {
   async isDirectory(path: LocalPath): Promise<boolean> {
     try {
-      return (await stat(path.value)).isDirectory();
+      return (await lstat(path.value)).isDirectory();
     } catch {
       return false;
     }
@@ -17,7 +17,7 @@ export class FsLocalFileFacts implements LocalFileFactsPort {
   async exists(path: LocalPath): Promise<boolean> {
     try {
       // a symlink is NOT a file we are willing to carry across
-      const found = await stat(path.value);
+      const found = await lstat(path.value);
       return found.isDirectory() || found.isFile();
     } catch {
       return false;

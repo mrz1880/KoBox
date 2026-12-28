@@ -13,6 +13,8 @@ export interface FirewallUser {
   readonly username: Username;
   readonly uid: number;
   readonly rtorrentPort: number;
+  // the loopback port that takes commands for this member's rTorrent
+  readonly scgiPort: number;
   readonly addresses: readonly IpAddress[];
 }
 
@@ -30,6 +32,9 @@ export interface FirewallPolicyProps {
   readonly portalPort: number;
   readonly vpn: VpnSettings;
   readonly users: readonly FirewallUser[];
+  // the portal's own account, whose health page knocks on each control port;
+  // absent while the portal is not installed
+  readonly portalUid?: number;
   // true when the kernel ipset kobox-bl exists: the render then includes the
   // blocklist drop (pgl successor); false keeps the ruleset loadable on
   // hosts without the ip_set module
@@ -54,6 +59,7 @@ export class FirewallPolicy {
     readonly vpn: VpnSettings,
     readonly users: readonly FirewallUser[],
     readonly blocklistSet: boolean,
+    readonly portalUid: number | undefined,
   ) {}
 
   // SSH and SFTP answer only declared addresses and the VPN, but only once
@@ -80,6 +86,7 @@ export class FirewallPolicy {
         );
       }
       assertPort(user.rtorrentPort, `rtorrentPort of ${user.username.value}`);
+      assertPort(user.scgiPort, `scgiPort of ${user.username.value}`);
       if (!Number.isInteger(user.uid) || user.uid < 1) {
         throw new InvalidFirewallPolicyError(
           `uid of ${user.username.value} must be a positive integer, got ${String(user.uid)}`,
@@ -99,6 +106,7 @@ export class FirewallPolicy {
       props.vpn,
       sorted,
       props.blocklistSet,
+      props.portalUid,
     );
   }
 }

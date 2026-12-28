@@ -114,6 +114,8 @@ const FR: Readonly<Record<string, string>> = {
   'Two-step sign-in is off.': 'La connexion en deux étapes est désactivée.',
   'That code did not work. Set it up again.':
     'Ce code ne fonctionne pas. Recommencez la configuration.',
+  'That code did not work: your current app stays.':
+    'Ce code ne fonctionne pas : votre application actuelle reste en place.',
   'That code did not work: it stays on.': 'Ce code ne fonctionne pas : elle reste activée.',
   'Set up two-step sign-in to open Administration.':
     'Activez la connexion en deux étapes pour ouvrir l’Administration.',
@@ -339,8 +341,8 @@ const FR: Readonly<Record<string, string>> = {
   'Open Nextcloud': 'Ouvrir Nextcloud',
   'Nextcloud is not installed on this box. Ask an administrator.':
     'Nextcloud n’est pas installé sur cette box. Demandez à un administrateur.',
-  'For FileZilla, Cyberduck or rsync, and for large transfers.':
-    'Pour FileZilla, Cyberduck ou rsync, et pour les gros transferts.',
+  'For FileZilla or Cyberduck, and for large transfers.':
+    'Pour FileZilla ou Cyberduck, et pour les gros transferts.',
   'Network share': 'Partage réseau',
   'Samba, like a local disk. Connect the VPN with the usual profile first ({account}), then open:':
     'Samba, comme un disque local. Connectez d’abord le VPN avec le profil habituel ({account}), puis ouvrez :',
@@ -385,6 +387,9 @@ const FR: Readonly<Record<string, string>> = {
   On: 'Activée',
   'Current code from your app': 'Code actuel donné par votre application',
   'Turn it off': 'La désactiver',
+  'New phone or new app? Confirm with the current one, then set up the other.':
+    'Nouveau téléphone ou nouvelle application ? Confirmez avec l’actuelle, puis configurez l’autre.',
+  'Set up another app': 'Configurer une autre application',
   'Set it up': 'La configurer',
   'Add this key to your authenticator app.':
     'Ajoutez cette clé à votre application d’authentification.',

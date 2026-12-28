@@ -1,4 +1,5 @@
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -13,6 +14,7 @@ import type {
   CommandRunner,
 } from '../../../../src/infrastructure/system/CommandRunner.js';
 import { CertStoreAdapter } from '../../../../src/infrastructure/system/CertStoreAdapter.js';
+import { ExecFileRunner } from '../../../../src/infrastructure/system/CommandRunner.js';
 import { DnsLookupResolverAdapter } from '../../../../src/infrastructure/system/DnsLookupResolverAdapter.js';
 import { decodeP2pDownload } from '../../../../src/infrastructure/system/HttpsBlocklistDownloadAdapter.js';
 import {
@@ -113,12 +115,59 @@ describe('CertStoreAdapter', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  // self-signed, as small trackers present them
+  function certificate(names: string, basicConstraints: string): string {
+    execFileSync(
+      'openssl',
+      [
+        'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes',
+        '-keyout', 'key.pem', '-out', 'cert.pem', '-days', '30', '-subj', '/CN=tracker.example.org',
+        '-addext', `subjectAltName=${names}`, '-addext', `basicConstraints=critical,${basicConstraints}`,
+      ],
+      { cwd: dir, stdio: 'pipe' },
+    );
+    return readFileSync(join(dir, 'cert.pem'), 'utf8');
+  }
+
+  function storeWithRealOpenssl(): CertStoreAdapter {
+    const runner = new ExecFileRunner();
+    return new CertStoreAdapter(new RtorrentConfigAdapter(new RecordingRunner()), runner, logger, dir);
+  }
+
+  it('should_trust_a_self_signed_certificate_that_names_its_tracker_alone', async () => {
+    await storeWithRealOpenssl().install(
+      host,
+      certificate('DNS:tracker.example.org,DNS:announce.tracker.example.org', 'CA:FALSE'),
+    );
+
+    expect(existsSync(join(dir, 'tracker.example.org.pem'))).toBe(true);
+  });
+
+  it('should_take_back_a_certificate_the_box_must_not_trust', async () => {
+    const store = storeWithRealOpenssl();
+    const pemPath = join(dir, 'tracker.example.org.pem');
+    const good = certificate('DNS:tracker.example.org', 'CA:FALSE');
+    for (const [names, constraints] of [
+      ['DNS:tracker.example.org', 'CA:TRUE'],
+      ['DNS:tracker.example.org,DNS:bank.example.net', 'CA:FALSE'],
+      ['DNS:*.example.org', 'CA:FALSE'],
+    ] as const) {
+      await store.install(host, good);
+      expect(existsSync(pemPath)).toBe(true);
+
+      await store.install(host, certificate(names, constraints));
+
+      expect(existsSync(pemPath), `${names} ${constraints}`).toBe(false);
+    }
+  });
+
   it('should_install_remove_and_rehash_the_store', async () => {
     const runner = new RecordingRunner();
     const files = new RtorrentConfigAdapter(runner);
     const store = new CertStoreAdapter(files, runner, logger, dir);
 
-    await store.install(host, `${PEM}\n`);
+    runner.on('x509', { stdout: 'SSL server CA : No\n' });
+    await store.install(host, certificate('DNS:tracker.example.org', 'CA:FALSE'));
     const pemPath = join(dir, 'tracker.example.org.pem');
     expect(existsSync(pemPath)).toBe(true);
 

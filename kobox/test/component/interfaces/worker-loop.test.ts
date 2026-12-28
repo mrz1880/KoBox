@@ -53,6 +53,7 @@ import { FakeIpset } from '../../../src/infrastructure/system/fakes/FakeIpset.js
 import { FakeNetworkServiceReload } from '../../../src/infrastructure/system/fakes/FakeNetworkServiceReload.js';
 import { FakeTrackerCert } from '../../../src/infrastructure/system/fakes/FakeTrackerCert.js';
 import { FakeAnnouncerSink } from '../../../src/infrastructure/system/fakes/FakeAnnouncerSink.js';
+import { FakeMemberRecords } from '../../../src/infrastructure/system/fakes/FakeMemberRecords.js';
 import { FakeNotifications } from '../../../src/infrastructure/system/fakes/FakeNotifications.js';
 import { FakeQuota } from '../../../src/infrastructure/system/fakes/FakeQuota.js';
 import { FakeServiceRestarts } from '../../../src/infrastructure/system/fakes/FakeServiceRestarts.js';
@@ -359,6 +360,7 @@ beforeEach(() => {
         new NextcloudLogin({ nextcloud, credentials }),
       ),
     ],
+    records: new FakeMemberRecords(),
     sshKeys: new InMemorySshKeyRepository(),
     authorizedKeys: { write: () => Promise.resolve(), clear: () => Promise.resolve() },
     sftp,
@@ -1878,6 +1880,8 @@ describe('what the worker queues after a job', () => {
       queued(parseJob('deprovision-rtorrent', { username: 'alice' })),
       queued(parseJob('deprovision-vpn-user', { username: 'alice' })),
       queued(parseJob('render-nfs-exports', {})),
+      queued(parseJob('render-whitelist', {})),
+      queued(parseJob('render-fail2ban', {})),
     ]);
   });
 

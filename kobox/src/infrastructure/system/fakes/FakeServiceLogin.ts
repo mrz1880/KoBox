@@ -25,6 +25,22 @@ export class FakeServiceLogin implements ServiceLoginPort {
     return Promise.resolve();
   }
 
+  private readonly suspended = new Set<string>();
+
+  suspend(username: Username): Promise<void> {
+    this.suspended.add(username.value);
+    return Promise.resolve();
+  }
+
+  resume(username: Username): Promise<void> {
+    this.suspended.delete(username.value);
+    return Promise.resolve();
+  }
+
+  isSuspended(username: Username): boolean {
+    return this.suspended.has(username.value);
+  }
+
   passwordOf(username: Username): string | undefined {
     return this.passwords.get(username.value);
   }

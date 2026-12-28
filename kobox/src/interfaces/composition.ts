@@ -112,6 +112,7 @@ import { SiteSettingsWithInstallDefault } from '../infrastructure/persistence/Si
 import { subnetOf } from '../domain/security/vpn.js';
 import { SqliteSiteSettingsRepository } from '../infrastructure/persistence/SqliteSiteSettingsRepository.js';
 import { SqliteMailRelayRepository } from '../infrastructure/persistence/SqliteMailRelayRepository.js';
+import { SqliteMemberRecords } from '../infrastructure/persistence/SqliteMemberRecords.js';
 import { SqliteSshKeyRepository } from '../infrastructure/persistence/SqliteSshKeyRepository.js';
 import { AuthorizedKeysAdapter } from '../infrastructure/system/AuthorizedKeysAdapter.js';
 import { SqliteDiskUsageRepository } from '../infrastructure/persistence/SqliteDiskUsageRepository.js';
@@ -815,7 +816,7 @@ export function buildPortalContainer(name: string): PortalContainer {
     authenticateApp: new AuthenticateApp({
       credentials: portalCredentialsRepo,
       appTokens,
-      attempts: portalAttempts,
+      users,
       tokens: new CryptoSessionTokens(),
       clock: nowStamp,
     }),
@@ -944,8 +945,9 @@ export function buildContainer(name: string): Container {
         new NextcloudLogin({ nextcloud, credentials }),
       ),
     ],
+    records: new SqliteMemberRecords(db),
     sshKeys: new SqliteSshKeyRepository(db),
-    authorizedKeys: new AuthorizedKeysAdapter(runner, new RtorrentConfigAdapter(runner)),
+    authorizedKeys: new AuthorizedKeysAdapter(runner),
     sftp: new SftpAdapter(runner),
     services,
     notifications,

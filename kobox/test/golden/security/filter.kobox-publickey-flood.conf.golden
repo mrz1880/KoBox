@@ -1,6 +1,6 @@
 # KoBox: bans a flood of *successful* publickey logins (abnormal auth
 # frequency with a valid key, invisible to failure-based jails).
 [Definition]
-journalmatch = _SYSTEMD_UNIT=ssh.service + _COMM=sshd
-failregex = ^.*Accepted publickey for \S+ from <HOST> port \d+.*$
+journalmatch = SYSLOG_IDENTIFIER=sshd _UID=0 + SYSLOG_IDENTIFIER=sshd-session _UID=0
+failregex = ^\s*(?:\S+ )?sshd(?:-session)?(?:\[\d+\])?: Accepted publickey for \S+ from <HOST> port \d+
 ignoreregex =

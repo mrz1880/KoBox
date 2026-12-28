@@ -150,6 +150,15 @@ export function followUpsOf(completed: CompletedJob): readonly FollowUp[] {
         queueAnother(parseJob('deprovision-rtorrent', { username: completed.payload.username })),
         queueAnother(parseJob('deprovision-vpn-user', { username: completed.payload.username })),
         queueAnother(parseJob('render-nfs-exports', {})),
+        // their addresses went with them; the firewall follows deprovision-rtorrent
+        ...staleRenders({ whitelist: true, firewall: false, fail2ban: true }),
+      ];
+    // the tunnels and the home exports name the members who may use them
+    case 'suspend-user':
+    case 'resume-user':
+      return [
+        queueAnother(parseJob('render-openvpn', {})),
+        queueAnother(parseJob('render-nfs-exports', {})),
       ];
     // legacy parity: a fresh instance gets its blocklist filter immediately,
     // not at the next update-blocklists run; the firewall names uids and
@@ -256,8 +265,6 @@ export function followUpsOf(completed: CompletedJob): readonly FollowUp[] {
     case 'apply-mail-relay':
     case 'set-ssh-key':
     case 'remove-ssh-key':
-    case 'suspend-user':
-    case 'resume-user':
     case 'restart-rtorrent':
     case 'render-rtorrent-config':
     case 'send-pending-transfers':

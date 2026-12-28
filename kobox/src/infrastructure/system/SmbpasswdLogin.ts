@@ -19,13 +19,25 @@ export class SmbpasswdLogin implements ServiceLoginPort {
   }
 
   async remove(username: Username): Promise<void> {
-    // smbpasswd -x fails on an account it does not hold
+    await this.ifHeld(username, '-x');
+  }
+
+  async suspend(username: Username): Promise<void> {
+    await this.ifHeld(username, '-d');
+  }
+
+  async resume(username: Username): Promise<void> {
+    await this.ifHeld(username, '-e');
+  }
+
+  // smbpasswd fails on an account it does not hold
+  private async ifHeld(username: Username, flag: '-x' | '-d' | '-e'): Promise<void> {
     const listed = await runOrThrow(this.runner, { command: 'pdbedit', args: ['-L'] });
     const holds = listed.stdout
       .split('\n')
       .some((line) => line.split(':')[0] === username.value);
     if (holds) {
-      await runOrThrow(this.runner, { command: 'smbpasswd', args: ['-x', username.value] });
+      await runOrThrow(this.runner, { command: 'smbpasswd', args: [flag, username.value] });
     }
   }
 }

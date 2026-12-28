@@ -37,7 +37,11 @@ export interface TorrentRepository {
 // torrent hash-checks and goes straight to seeding instead of downloading what
 // this box already holds.
 export interface ContentRecyclerPort {
-  replicate(source: string, targetDir: string, mode: RecyclingMode): Promise<void>;
+  replicate(
+    source: { readonly username: Username; readonly tree: string },
+    target: { readonly username: Username; readonly directory: string },
+    mode: RecyclingMode,
+  ): Promise<void>;
 }
 
 // RenderedFile moved to domain/shared/files.ts (re-exported above): the
@@ -54,7 +58,7 @@ export interface WatchDirPort {
 // Moves a .torrent the member dropped into a watch folder to where it is kept
 // once added (torrents/ of the same category).
 export interface TorrentFilingPort {
-  file(torrentFile: string, folder: string): Promise<void>;
+  file(username: Username, torrentFile: string, folder: string): Promise<void>;
 }
 
 // The per-member PHP pools ruTorrent runs in: exactly these and no others,

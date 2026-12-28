@@ -1,3 +1,4 @@
+import { PORTAL_ACCOUNT } from '../../domain/security/vpn.js';
 import type { AccountIds, UserIdentityPort } from '../../domain/security/ports.js';
 import type { Username } from '../../domain/user/Username.js';
 import type { CommandRunner } from './CommandRunner.js';
@@ -9,10 +10,18 @@ export class GetentUserIdentityAdapter implements UserIdentityPort {
     return (await this.idsOf(username))?.uid;
   }
 
-  async idsOf(username: Username): Promise<AccountIds | undefined> {
+  idsOf(username: Username): Promise<AccountIds | undefined> {
+    return this.idsOfAccount(username.value);
+  }
+
+  async portalUid(): Promise<number | undefined> {
+    return (await this.idsOfAccount(PORTAL_ACCOUNT))?.uid;
+  }
+
+  private async idsOfAccount(account: string): Promise<AccountIds | undefined> {
     const result = await this.runner.run({
       command: 'getent',
-      args: ['passwd', username.value],
+      args: ['passwd', account],
       timeoutMs: 5_000,
     });
     if (result.exitCode !== 0) {

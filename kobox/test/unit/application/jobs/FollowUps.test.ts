@@ -56,7 +56,19 @@ const cases: readonly (readonly [string, CompletedJob, readonly FollowUp[]])[] =
       queueAnother(parseJob('deprovision-rtorrent', alice)),
       queueAnother(parseJob('deprovision-vpn-user', alice)),
       nfsExports,
+      queueAnother(parseJob('render-whitelist', {})),
+      queueAnother(parseJob('render-fail2ban', {})),
     ],
+  ],
+  [
+    'a member suspended: the tunnels and their NFS home close',
+    { type: 'suspend-user', payload: alice },
+    [queueAnother(parseJob('render-openvpn', {})), nfsExports],
+  ],
+  [
+    'a member resumed: the tunnels and their NFS home open again',
+    { type: 'resume-user', payload: alice },
+    [queueAnother(parseJob('render-openvpn', {})), nfsExports],
   ],
   [
     'an rTorrent provisioned: its filter, the firewall, the RPC mounts',

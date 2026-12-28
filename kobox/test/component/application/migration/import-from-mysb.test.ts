@@ -166,7 +166,7 @@ function buildWorld(source: MysbSource) {
     credentials,
     clock,
   });
-  const suspendUser = new SuspendUser({ repo: users, accounts, sftp, services, notifications, sessions });
+  const suspendUser = new SuspendUser({ repo: users, accounts, sftp, services, notifications, sessions, logins: [] });
   const instances = new InMemoryTorrentInstanceRepository();
   const trackers = new InMemoryTrackerRepository();
   const blocklists = new InMemoryBlocklistRepository();

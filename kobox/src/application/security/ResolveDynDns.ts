@@ -32,7 +32,9 @@ export class ResolveDynDns {
 
     for (const binding of await bindings.listHostnames()) {
       const ip = await resolver.resolve(binding.host);
-      if (ip === undefined) {
+      // whoever holds the name picks the answer: a private address would make a
+      // neighbour in the VPN trusted on every port
+      if (ip?.isPublic !== true) {
         unresolved += 1;
         continue;
       }

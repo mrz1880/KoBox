@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -68,8 +68,10 @@ describe('RtorrentConfigAdapter', () => {
 
     expect(changed).toEqual([target]);
     expect(readFileSync(target, 'utf8')).toBe('content-v1\n');
-    expect(runner.lines()).toContain(`chown root:alice ${target}`);
-    expect(runner.lines()).toContain(`chmod 0640 ${target}`);
+    expect(statSync(target).mode & 0o777).toBe(0o640);
+    // under its temporary name, which nobody could prepare
+    expect(runner.lines().at(-1)).toMatch(/^chown -h root:alice \S+\/sub\/\.\.rtorrent\.rc\.[0-9a-f]{16}\.kobox-tmp$/);
+    expect(readdirSync(join(dir, 'sub'))).toEqual(['.rtorrent.rc']);
   });
 
   it('should_never_expose_a_secret_file_with_a_looser_mode_than_rendered', async () => {
@@ -79,7 +81,7 @@ describe('RtorrentConfigAdapter', () => {
     const statingRunner: CommandRunner = {
       run: (request) => {
         if (request.command === 'chown') {
-          modeAtChownTime.push(statSync(request.args[1] ?? '').mode & 0o777);
+          modeAtChownTime.push(statSync(request.args[2] ?? '').mode & 0o777);
         }
         return Promise.resolve({ stdout: '', stderr: '', exitCode: 0 });
       },
@@ -92,6 +94,31 @@ describe('RtorrentConfigAdapter', () => {
     ]);
 
     expect(modeAtChownTime).toEqual([0o600]);
+  });
+
+  it('should_refuse_a_folder_that_is_a_link_somebody_else_than_root_made', async () => {
+    const elsewhere = join(dir, 'elsewhere');
+    mkdirSync(elsewhere);
+    symlinkSync(elsewhere, join(dir, 'config.d'));
+
+    await expect(
+      new RtorrentConfigAdapter(new RecordingRunner()).apply([
+        file(join(dir, 'config.d', '80-blocklist.rc'), 'managed\n'),
+      ]),
+    ).rejects.toThrow(/does not belong to root/);
+
+    expect(readdirSync(elsewhere)).toEqual([]);
+  });
+
+  it('should_leave_nothing_behind_when_the_owner_cannot_be_set', async () => {
+    const runner = new RecordingRunner();
+    runner.onCommand('chown', { exitCode: 1, stderr: 'invalid group' });
+
+    await expect(
+      new RtorrentConfigAdapter(runner).apply([file(join(dir, '.rtorrent.rc'), 'v1\n')]),
+    ).rejects.toThrow('invalid group');
+
+    expect(readdirSync(dir)).toEqual([]);
   });
 
   it('should_be_idempotent_when_content_is_identical', async () => {
@@ -145,14 +172,14 @@ describe('WatchDirAdapter', () => {
 
     const lines = runner.lines();
     for (const path of ['rtorrent', 'rtorrent/complete/films', 'rtorrent/torrents/films']) {
-      expect(lines).toContain(`install -d -o alice -g alice -m 0750 /home/alice/${path}`);
+      expect(lines).toContain(`runuser -u alice -- install -d -m 0750 /home/alice/${path}`);
     }
     // what only rtorrent reads stays out of the web server's reach
     for (const path of ['rtorrent/config.d', 'logs']) {
-      expect(lines).toContain(`install -d -o alice -g alice -m 0700 /home/alice/${path}`);
+      expect(lines).toContain(`runuser -u alice -- install -d -m 0700 /home/alice/${path}`);
     }
     // setgid: a file the web server drops keeps the member's group
-    expect(lines).toContain('install -d -o alice -g alice -m 2770 /home/alice/rtorrent/watch/films');
+    expect(lines).toContain('runuser -u alice -- install -d -m 2770 /home/alice/rtorrent/watch/films');
     expect(lines.join('\n')).not.toContain('kobox-users');
   });
 
@@ -167,14 +194,14 @@ describe('WatchDirAdapter', () => {
     expect(removed).toBe(true);
     const lines = runner.lines();
     for (const tree of ['watch', 'complete', 'torrents']) {
-      expect(lines).toContain(`rmdir /home/alice/rtorrent/${tree}/Divers`);
+      expect(lines).toContain(`runuser -u alice -- rmdir /home/alice/rtorrent/${tree}/Divers`);
     }
   });
 
   it('should_leave_a_folder_that_holds_anything_untouched', async () => {
     // a download in it is seeding from that path: removing it is not ours to do
     const runner = new RecordingRunner();
-    runner.onCommand('find', { stdout: '/home/alice/rtorrent/complete/Divers/Some.Film.mkv\n' });
+    runner.onCommand('runuser', { stdout: '/home/alice/rtorrent/complete/Divers/Some.Film.mkv\n' });
 
     const removed = await new WatchDirAdapter(runner).removeIfEmpty(
       alice,
@@ -182,7 +209,30 @@ describe('WatchDirAdapter', () => {
     );
 
     expect(removed).toBe(false);
-    expect(runner.lines().filter((line) => line.startsWith('rmdir'))).toEqual([]);
+    expect(runner.lines().filter((line) => line.includes('rmdir'))).toEqual([]);
+  });
+
+  // made by root before the layout ran as the member: they cannot change its
+  // mode, and a member whose rTorrent works must not fail to render over it
+  it('should_keep_a_folder_the_member_can_enter_but_not_change', async () => {
+    const calls: string[] = [];
+    const runner: CommandRunner = {
+      run: ({ command, args }) => {
+        calls.push([command, ...args].join(' '));
+        return Promise.resolve({ stdout: '', stderr: '', exitCode: args.includes('install') ? 1 : 0 });
+      },
+    };
+
+    await new WatchDirAdapter(runner).ensureLayout(alice, []);
+
+    expect(calls).toContain('runuser -u alice -- test -d /home/alice/logs -a -x /home/alice/logs');
+  });
+
+  it('should_fail_when_the_member_cannot_have_the_folder_at_all', async () => {
+    const runner = new RecordingRunner();
+    runner.onCommand('runuser', { exitCode: 1, stderr: 'Permission denied' });
+
+    await expect(new WatchDirAdapter(runner).ensureLayout(alice, [])).rejects.toThrow('Permission denied');
   });
 
   it('should_let_the_web_server_into_a_new_member_group_and_reload_it', async () => {

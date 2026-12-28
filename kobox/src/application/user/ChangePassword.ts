@@ -50,6 +50,14 @@ export class ChangePassword {
     for (const login of logins) {
       await login.setPassword(user.username, command.password);
     }
+    // a new password reopens what suspension closed, on the box and in the
+    // services: an admin's reset, or a link still in a mailbox, must not
+    if (user.status.isSuspended()) {
+      await accounts.lockAccount(user.username);
+      for (const login of logins) {
+        await login.suspend(user.username);
+      }
+    }
     // keep the portal mirror in sync; a pre-portal account gets a fresh
     // credential row with the default role
     const existing = await credentials.find(user.username);

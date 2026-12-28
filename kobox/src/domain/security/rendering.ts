@@ -1,9 +1,10 @@
-import { NGINX_ACCESS_LOG } from '../installation/platform.js';
-import { HTTPS_PORT, NFS_MOUNTD_PORT, SAMBA_PORT } from '../installation/rendering.js';
+import { NGINX_ACCESS_LOG, WEB_SERVER_USER } from '../installation/platform.js';
+import { HTTPS_PORT, NFS_MOUNTD_PORT, PORTAL_HTTP_PORT, SAMBA_PORT } from '../installation/rendering.js';
 import type { RenderedFile } from '../shared/files.js';
 import { managedHeader } from '../shared/managedHeader.js';
 import type { IpAddress } from '../shared/IpAddress.js';
 import type { FirewallPolicy, FirewallUser } from './FirewallPolicy.js';
+import { VPN_VARIANTS, bindsClientAddress, subnetOf } from './vpn.js';
 
 // Pure, deterministic render of the complete firewall desired state as one
 // iptables-restore document (never incremental -A over a live table). The
@@ -32,9 +33,34 @@ function trustedRules(users: readonly FirewallUser[]): readonly string[] {
   );
 }
 
+// Whoever talks to an rTorrent's control port runs commands as its member, and
+// loopback is shared by every account of the box: only root (the worker), the
+// web server (/RPC-<USER>, which the portal gates), the portal's health page
+// and the member themselves open a connection to it.
+const CONTROL_CHAIN = 'kobox-scgi';
+
+function controlPortRules({ users, portalUid }: FirewallPolicy): readonly string[] {
+  const everyPort = [
+    'root',
+    WEB_SERVER_USER,
+    ...(portalUid === undefined ? [] : [String(portalUid)]),
+  ];
+  return [
+    ...everyPort.map((owner) => `-A ${CONTROL_CHAIN} -m owner --uid-owner ${owner} -j RETURN`),
+    ...users.flatMap((user) => [
+      `-A ${CONTROL_CHAIN} -p tcp --dport ${String(user.scgiPort)} -m owner --uid-owner ${String(user.uid)} -j RETURN`,
+      `-A ${CONTROL_CHAIN} -p tcp --dport ${String(user.scgiPort)} -j REJECT --reject-with tcp-reset`,
+    ]),
+    // the portal believes the visitor's address nginx hands it, and fail2ban
+    // bans that address: nobody speaks to it past nginx
+    `-A ${CONTROL_CHAIN} -p tcp --dport ${String(PORTAL_HTTP_PORT)} -j REJECT --reject-with tcp-reset`,
+  ];
+}
+
 export function renderFirewallRules(policy: FirewallPolicy): RenderedFile {
   const { users, vpn } = policy;
   const subnets = [vpn.tunGwSubnet, vpn.tunSubnet, vpn.tapSubnet];
+  const nfsSubnets = VPN_VARIANTS.filter(bindsClientAddress).map((variant) => subnetOf(variant, vpn));
 
   const filter = [
     '*filter',
@@ -43,6 +69,7 @@ export function renderFirewallRules(policy: FirewallPolicy): RenderedFile {
     ':OUTPUT ACCEPT [0:0]',
     ':kobox-meter-in - [0:0]',
     ':kobox-meter-out - [0:0]',
+    `:${CONTROL_CHAIN} - [0:0]`,
     ...users.map((user) => `:${chainOf(user)} - [0:0]`),
     // lifelines first — these three lines are the anti-lockout invariant
     '-A INPUT -i lo -j ACCEPT',
@@ -76,21 +103,28 @@ export function renderFirewallRules(policy: FirewallPolicy): RenderedFile {
     ]),
     // file sharing rides the tunnels only: NFS v3 (rpcbind, nfsd, the pinned
     // mountd; nolock, so no statd) and Samba. Each export still names one
-    // member's own address, so the tunnel is the door and not the key.
-    ...subnets.flatMap((subnet) => [
+    // member's own address, so the tunnel is the door and not the key. No NFS
+    // from the tap tunnel, where a client picks its own address.
+    ...nfsSubnets.flatMap((subnet) => [
       `-A INPUT -s ${subnet.value} -p tcp --dport 111 -j ACCEPT`,
       `-A INPUT -s ${subnet.value} -p udp --dport 111 -j ACCEPT`,
       `-A INPUT -s ${subnet.value} -p tcp --dport 2049 -j ACCEPT`,
       `-A INPUT -s ${subnet.value} -p tcp --dport ${String(NFS_MOUNTD_PORT)} -j ACCEPT`,
       `-A INPUT -s ${subnet.value} -p udp --dport ${String(NFS_MOUNTD_PORT)} -j ACCEPT`,
-      `-A INPUT -s ${subnet.value} -p tcp --dport ${String(SAMBA_PORT)} -j ACCEPT`,
     ]),
+    // Samba asks for the member's password, whatever the tunnel
+    ...subnets.map(
+      (subnet) => `-A INPUT -s ${subnet.value} -p tcp --dport ${String(SAMBA_PORT)} -j ACCEPT`,
+    ),
     ...users.map(
       (user) => `-A INPUT -p tcp --dport ${String(user.rtorrentPort)} -j ${chainOf(user)}`,
     ),
     '-A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT',
     ...subnets.map((subnet) => `-A FORWARD -s ${subnet.value} -j ACCEPT`),
+    // opening a connection is what is refused: what is open already goes on
+    `-A OUTPUT -o lo -p tcp --syn -j ${CONTROL_CHAIN}`,
     '-A OUTPUT -j kobox-meter-out',
+    ...controlPortRules(policy),
     ...users.flatMap((user) => [`-A ${chainOf(user)} -j kobox-meter-in`, `-A ${chainOf(user)} -j ACCEPT`]),
     ...users.map(
       (user) =>
@@ -201,15 +235,16 @@ export function renderFail2banJails(
 }
 
 // Bans repeated failed portal logins. The portal logs one line per failure to
-// the journal under SyslogIdentifier=kobox-portal (see the systemd unit); the
-// IP is the client address the portal saw behind nginx.
+// the journal; the IP is the client address the portal saw behind nginx. The
+// unit is journald's own field: any account can log under the portal's
+// identifier, and choose who gets banned.
 export function renderPortalLoginFilter(): RenderedFile {
   return {
     path: PORTAL_LOGIN_FILTER_PATH,
     content: [
       '# KoBox: bans repeated failed portal logins (application auth, Phase 6).',
       '[Definition]',
-      'journalmatch = SYSLOG_IDENTIFIER=kobox-portal',
+      'journalmatch = _SYSTEMD_UNIT=kobox-portal.service',
       String.raw`failregex = portal login failed for .* from <HOST>`,
       'ignoreregex =',
       '',
@@ -235,6 +270,9 @@ export function renderNextcloudAuthFilter(): RenderedFile {
   };
 }
 
+// OpenSSH logs its sessions from a binary of their own since version 10
+export const SSHD_IDENTIFIERS = ['sshd', 'sshd-session'] as const;
+
 export function renderPublickeyFloodFilter(): RenderedFile {
   return {
     path: PUBLICKEY_FLOOD_FILTER_PATH,
@@ -242,8 +280,11 @@ export function renderPublickeyFloodFilter(): RenderedFile {
       '# KoBox: bans a flood of *successful* publickey logins (abnormal auth',
       '# frequency with a valid key, invisible to failure-based jails).',
       '[Definition]',
-      'journalmatch = _SYSTEMD_UNIT=ssh.service + _COMM=sshd',
-      String.raw`failregex = ^.*Accepted publickey for \S+ from <HOST> port \d+.*$`,
+      // an identifier is anybody's to choose, the uid is the kernel's word
+      `journalmatch = ${SSHD_IDENTIFIERS.map((identifier) => `SYSLOG_IDENTIFIER=${identifier} _UID=0`).join(' + ')}`,
+      // from the start of the line (host, sshd[pid]:): further on, the text can
+      // be the login name a client sent
+      String.raw`failregex = ^\s*(?:\S+ )?sshd(?:-session)?(?:\[\d+\])?: Accepted publickey for \S+ from <HOST> port \d+`,
       'ignoreregex =',
       '',
     ].join('\n'),

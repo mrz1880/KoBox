@@ -2,6 +2,7 @@ import type { Username } from '../../domain/user/Username.js';
 import type {
   NotificationPort,
   ServiceControlPort,
+  ServiceLoginPort,
   SftpPort,
   SystemAccountPort,
   UserRepository,
@@ -18,13 +19,14 @@ interface Deps {
   readonly sftp: SftpPort;
   readonly services: ServiceControlPort;
   readonly notifications: NotificationPort;
+  readonly logins: readonly ServiceLoginPort[];
 }
 
 export class ResumeUser {
   constructor(private readonly deps: Deps) {}
 
   async execute(command: ResumeUserCommand): Promise<void> {
-    const { repo, accounts, sftp, services, notifications } = this.deps;
+    const { repo, accounts, sftp, services, notifications, logins } = this.deps;
 
     const user = await repo.findByUsername(command.username);
     if (!user) {
@@ -38,6 +40,9 @@ export class ResumeUser {
     await repo.save(resumed);
     if (event) {
       await notifications.notify(event);
+    }
+    for (const login of logins) {
+      await login.resume(resumed.username);
     }
   }
 }

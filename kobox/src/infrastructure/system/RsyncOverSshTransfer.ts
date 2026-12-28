@@ -1,9 +1,10 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FileTransferPort, TransferOutcome } from '../../domain/sync/ports.js';
 import { TransferFailure } from '../../domain/sync/TransferFailure.js';
-import type { CommandResult, CommandRunner } from './CommandRunner.js';
+import { asMember } from './asMember.js';
+import { runOrThrow, type CommandResult, type CommandRunner } from './CommandRunner.js';
 import { KNOWN_HOSTS_DIR, KnownHosts, presentsAnotherIdentity } from './KnownHosts.js';
 
 // Large files over a home link: generous, but never unbounded. A transfer that
@@ -58,20 +59,23 @@ export class RsyncOverSshTransfer implements FileTransferPort {
 
   private async carry(request: SendRequest): Promise<TransferOutcome> {
     const { destination, password, source, remoteFolder } = request;
-    const sshOptions = [
-      '-p',
-      String(destination.port.value),
-      ...this.knownHosts.sshOptions(destination.username),
-      '-o',
-      'PubkeyAuthentication=no',
-      '-o',
-      'ConnectTimeout=15',
-      '-o',
-      'NumberOfPasswordPrompts=1',
-    ];
+    const remoteShellWith = (identity: readonly string[]): readonly string[] => {
+      const sshOptions = [
+        '-p',
+        String(destination.port.value),
+        ...identity,
+        '-o',
+        'PubkeyAuthentication=no',
+        '-o',
+        'ConnectTimeout=15',
+        '-o',
+        'NumberOfPasswordPrompts=1',
+      ];
+      return ['-e', `sshpass -e ssh ${sshOptions.join(' ')}`];
+    };
+    const remoteShell = remoteShellWith(this.knownHosts.sshOptions(destination.username));
     const target = `${destination.account.value}@${destination.host.value}`;
     const env = { SSHPASS: password.reveal() };
-    const remoteShell = ['-e', `sshpass -e ssh ${sshOptions.join(' ')}`];
     // Copying into a folder that does not exist scatters files at the root of
     // the member's NAS, which is worse than not copying at all. The folders are
     // made by rsync itself, sending an empty tree of them: a Synology gives a
@@ -102,22 +106,52 @@ export class RsyncOverSshTransfer implements FileTransferPort {
     //
     // --partial --append-verify: a dropped connection resumes where it stopped
     // instead of starting the file again, and verifies what was already there.
-    const result = await this.runner.run({
-      command: 'rsync',
-      args: [
-        '--archive',
-        '--partial',
-        '--append-verify',
-        '--timeout=120',
-        ...remoteShell,
-        source.value,
-        `${target}:${remoteFolder}/`,
-      ],
-      env,
-      timeoutMs: TRANSFER_TIMEOUT_MS,
-    });
+    //
+    // As the member: the path came from an event of theirs, and what they
+    // cannot read themselves is not theirs to send.
+    const result = await this.withIdentityFor(request, (knownHosts) =>
+      this.runner.run({
+        ...asMember(destination.username, 'rsync', [
+          '--archive',
+          '--partial',
+          '--append-verify',
+          '--timeout=120',
+          ...remoteShellWith(this.knownHosts.sshOptionsFrom(knownHosts)),
+          source.value,
+          `${target}:${remoteFolder}/`,
+        ]),
+        env,
+        timeoutMs: TRANSFER_TIMEOUT_MS,
+      }),
+    );
     return result.exitCode === 0
       ? { ok: true }
       : { ok: false, failure: explain(result.stderr, result.exitCode) };
+  }
+
+  // The recorded identities live where only root goes. The member's own rsync
+  // gets a copy to read, which making the folders has just completed.
+  private async withIdentityFor(
+    request: SendRequest,
+    run: (knownHosts: string) => Promise<CommandResult>,
+  ): Promise<CommandResult> {
+    const { username } = request.destination;
+    const dir = mkdtempSync(join(this.scratchDir, 'kobox-sync-'));
+    try {
+      const recorded = this.knownHosts.fileOf(username);
+      const copy = join(dir, 'known_hosts');
+      if (existsSync(recorded)) {
+        copyFileSync(recorded, copy);
+      } else {
+        writeFileSync(copy, '');
+      }
+      chmodSync(copy, 0o640);
+      chmodSync(dir, 0o750);
+      const args = ['-R', `root:${username.value}`, dir];
+      await runOrThrow(this.runner, { command: 'chown', args });
+      return await run(copy);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   }
 }

@@ -7,7 +7,6 @@ import { z } from 'zod';
 import type { JobQueuePort } from '../../application/jobs/JobQueuePort.js';
 import type { JobProgressPort } from '../../application/jobs/JobProgressPort.js';
 import type { AwaitJob } from '../../application/jobs/AwaitJob.js';
-import type { Role } from '../../domain/portal/Role.js';
 import type { AuthenticateApp } from '../../application/portal/AuthenticateApp.js';
 import type { IssueAppToken } from '../../application/portal/IssueAppToken.js';
 import type { Authenticate } from '../../application/portal/Authenticate.js';
@@ -31,7 +30,6 @@ import type {
 } from '../../domain/tracker/ports.js';
 import type {
   HealthProbePort,
-  PasswordHasherPort,
   PasswordSealerPort,
   UserRepository,
 } from '../../domain/user/ports.js';
@@ -57,6 +55,8 @@ import { registerAdminOpsRoutes } from './routes/adminOps.js';
 import { registerAdminTrackerRoutes } from './routes/adminTrackers.js';
 import { registerAdminDomainRoutes } from './routes/adminDomain.js';
 import { registerAdminGroupRoutes } from './routes/adminGroups.js';
+import type { ConfirmCurrentPassword } from '../../application/portal/ConfirmCurrentPassword.js';
+import { mayAdminister } from '../../domain/portal/policy.js';
 import { registerAdminMailRoutes } from './routes/adminMail.js';
 import { registerAdminUserRoutes } from './routes/adminUsers.js';
 import { registerPasswordLinkRoutes } from './routes/passwordLinks.js';
@@ -96,7 +96,7 @@ export interface PortalServerDeps {
   // where a change handed to the worker stands, and the wait for it
   readonly jobProgress: JobProgressPort;
   readonly awaitJob: AwaitJob;
-  readonly hasher: PasswordHasherPort;
+  readonly confirmCurrentPassword: ConfirmCurrentPassword;
   // the public half of the host key: the portal seals a new password for the
   // worker and can never open one back
   readonly passwords: PasswordSealerPort;
@@ -292,7 +292,7 @@ export function buildPortalServer(deps: PortalServerDeps): FastifyInstance {
   // config costs the token and not the portal account.
   const appOf = async (
     request: FastifyRequest,
-  ): Promise<{ username: Username; role: Role } | undefined> => {
+  ): Promise<Username | undefined> => {
     const header = request.headers.authorization ?? '';
     if (!header.startsWith('Basic ')) {
       return undefined;
@@ -302,10 +302,19 @@ export function buildPortalServer(deps: PortalServerDeps): FastifyInstance {
     if (separator < 0) {
       return undefined;
     }
-    return deps.authenticateApp.execute({
+    const result = await deps.authenticateApp.execute({
       username: decoded.slice(0, separator),
       token: decoded.slice(separator + 1),
     });
+    if (result.ok) {
+      return result.username;
+    }
+    if (result.reason === 'unknown-token') {
+      // the line fail2ban counts: made-up tokens cost their sender the box,
+      // never the member they name. The name is the sender's own text: left out
+      deps.logger?.warn(`portal login failed for <app> from ${request.ip} (${result.reason})`);
+    }
+    return undefined;
   };
 
   // Where a program may present a token instead of a session, a refusal names
@@ -318,7 +327,7 @@ export function buildPortalServer(deps: PortalServerDeps): FastifyInstance {
   server.get('/internal/auth', async (request, reply) => {
     const app = await appOf(request);
     if (app !== undefined) {
-      return reply.header('x-kobox-user', app.username.value).code(204).send();
+      return reply.header('x-kobox-user', app.value).code(204).send();
     }
     const session = await guards.sessionOf(request);
     if (session === undefined) {
@@ -335,8 +344,8 @@ export function buildPortalServer(deps: PortalServerDeps): FastifyInstance {
   const rpcVerdict = (
     reply: FastifyReply,
     request: FastifyRequest,
-    username: string,
-    role: Role,
+    username: Username,
+    opens: 'own-mount' | 'every-mount',
   ): FastifyReply => {
     const original = String(request.headers['x-original-uri'] ?? '');
     const match = /^\/RPC-([A-Za-z0-9]+)(?:[/?].*)?$/.exec(original);
@@ -344,16 +353,17 @@ export function buildPortalServer(deps: PortalServerDeps): FastifyInstance {
     if (owner === undefined) {
       return reply.code(403).send();
     }
-    if (role !== 'admin' && username !== owner) {
+    if (opens === 'own-mount' && username.value !== owner) {
       return reply.code(403).send();
     }
-    return reply.header('x-kobox-user', username).code(204).send();
+    return reply.header('x-kobox-user', username.value).code(204).send();
   };
 
   server.get('/internal/auth/rpc', async (request, reply) => {
     const app = await appOf(request);
     if (app !== undefined) {
-      return rpcVerdict(reply, request, app.username.value, app.role);
+      // an administrator's too: a token is one download client's, not theirs
+      return rpcVerdict(reply, request, app, 'own-mount');
     }
     const session = await guards.sessionOf(request);
     if (session === undefined) {
@@ -363,7 +373,12 @@ export function buildPortalServer(deps: PortalServerDeps): FastifyInstance {
     if (session.mustChangePassword) {
       return reply.code(403).send();
     }
-    return rpcVerdict(reply, request, session.username.value, session.role);
+    return rpcVerdict(
+      reply,
+      request,
+      session.username,
+      mayAdminister(session) ? 'every-mount' : 'own-mount',
+    );
   });
 
   server.get('/internal/auth/admin', async (request, reply) => {
@@ -374,7 +389,7 @@ export function buildPortalServer(deps: PortalServerDeps): FastifyInstance {
     if (session.mustChangePassword) {
       return reply.code(403).send();
     }
-    if (session.role !== 'admin') {
+    if (!mayAdminister(session)) {
       return reply.code(403).send();
     }
     return reply.header('x-kobox-user', session.username.value).code(204).send();

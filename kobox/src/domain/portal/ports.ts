@@ -72,7 +72,8 @@ export interface LoginAttempt {
 
 export interface LoginAttemptsPort {
   get(username: Username): Promise<LoginAttempt | undefined>;
-  save(attempt: LoginAttempt): Promise<void>;
+  // one failure more, in a single step: guesses sent at once each count
+  recordFailure(username: Username, now: string): Promise<void>;
   clear(username: Username): Promise<void>;
 }
 
