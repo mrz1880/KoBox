@@ -60,7 +60,7 @@ describe.skipIf(!onDebianAsRoot)('E2E: what a member may do over SSH', () => {
   beforeAll(() => {
     dir = mkdtempSync(join(tmpdir(), 'kobox-member-ssh-'));
     // the installer brings it (SshdInstaller); the image does not have it
-    must('apt-get', ['install', '-y', 'rsync']);
+    must('sh', ['-c', 'apt-get update -qq && apt-get install -y -qq rsync']);
     must('groupadd', ['-f', KOBOX_SFTP_GROUP]);
     run('userdel', ['-r', MEMBER]);
     must('useradd', ['-m', '-s', '/bin/bash', '-G', KOBOX_SFTP_GROUP, MEMBER]);
@@ -124,6 +124,23 @@ describe.skipIf(!onDebianAsRoot)('E2E: what a member may do over SSH', () => {
     expect(stderr).toBe('');
     expect(status).toBe(0);
     expect(readFileSync(join(target, 'film.mkv'), 'utf8')).toBe('the film');
+  });
+
+  // QNAP's backup asks to follow links (-L) when it lists and when it copies:
+  // it gets the files, and no link leads it anywhere
+  it('should_serve_a_nas_that_asks_to_follow_links_without_following_any', () => {
+    must('runuser', ['-u', MEMBER, '--', 'ln', '-s', '/etc/hostname', join(HOME, 'complete/way-out')]);
+    const from = `${MEMBER}@127.0.0.1:${HOME}/complete/`;
+    const target = join(dir, 'nas');
+
+    const listed = rsync('-dL', '--list-only', from);
+    const copied = rsync('-rtL', '--delete', '--partial', '--timeout=600', from, `${target}/`);
+
+    expect(listed.status, listed.stderr).toBe(0);
+    expect(listed.stdout).toContain('film.mkv');
+    expect(copied.status, copied.stderr).toBe(0);
+    expect(readFileSync(join(target, 'film.mkv'), 'utf8')).toBe('the film');
+    expect(existsSync(join(target, 'way-out'))).toBe(false);
   });
 
   it('should_take_files_in_over_rsync', () => {

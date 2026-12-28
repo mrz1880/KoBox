@@ -1024,7 +1024,7 @@ trusted for every port, as on MySB.
   every member's addresses and hostnames in **Network and security**.
 - A member's account opens file transfer and nothing else: SFTP, or rsync over
   SSH held to their own home (a QNAP or Synology backup job). No shell, no port
-  forwarding, no rsync daemon mode (`host::module`). What a member's program was
+  forwarding, no rsync daemon mode (`host::module`), and links are not followed. What a member's program was
   refused is in `journalctl -t kobox-ssh`. Root and the accounts in the `sudo`
   group keep their shell.
 - While no address is declared at all, SSH stays open to everyone: a fresh box
