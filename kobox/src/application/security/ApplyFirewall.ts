@@ -73,10 +73,10 @@ export class ApplyFirewall {
       ...(portalUid !== undefined && { portalUid }),
     });
     const outcome = await firewall.apply(renderFirewallRules(policy));
-    // re-ensured every run (a Docker restart can rebuild the shared nat
-    // table): targeted append, never part of the restored ruleset
+    // re-ensured every run (a Docker restart can rebuild the shared nat table,
+    // a reboot forgets it all), and only behind rules that hold
     if (outcome !== 'rolled-back') {
-      await firewall.ensureMasquerade(settings.vpn.tunGwSubnet);
+      await firewall.routeToInternet(settings.vpn.tunGwSubnet);
     }
 
     if (outcome === 'rolled-back') {

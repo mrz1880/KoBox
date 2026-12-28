@@ -16,9 +16,9 @@ export type FirewallApplyOutcome = 'applied' | 'unchanged' | 'rolled-back';
 
 export interface FirewallApplyPort {
   apply(rules: RenderedFile): Promise<FirewallApplyOutcome>;
-  // the ONE nat mutation KoBox makes: the with-gateway VPN masquerade,
-  // check-then-add (the nat table is shared with Docker, never restored)
-  ensureMasquerade(subnet: Cidr): Promise<void>;
+  // gives a tunnel the internet, behind the address of the box: only once the
+  // rules are in place, they alone keep its members apart. Safe to repeat.
+  routeToInternet(subnet: Cidr): Promise<void>;
 }
 
 export interface ShapingPort {

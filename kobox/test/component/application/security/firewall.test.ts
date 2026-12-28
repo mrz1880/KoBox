@@ -151,7 +151,7 @@ describe('ApplyFirewall', () => {
     expect(firewall.applied.at(-1)?.content ?? '').not.toContain('--match-set');
   });
 
-  it('should_ensure_the_vpn_masquerade_outside_the_rendered_ruleset', async () => {
+  it('should_route_the_full_tunnel_out_at_every_run_outside_the_rendered_ruleset', async () => {
     // nat is shared with Docker: never restored wholesale, always a targeted
     // check-then-add — and re-ensured on EVERY run (unchanged included)
     await repo.save(aUser().build());
@@ -160,7 +160,7 @@ describe('ApplyFirewall', () => {
     await useCase.execute();
     await useCase.execute(); // unchanged run
 
-    expect(firewall.masquerades).toEqual(['10.0.0.0/24', '10.0.0.0/24']);
+    expect(firewall.routedToInternet).toEqual(['10.0.0.0/24', '10.0.0.0/24']);
     expect(firewall.applied[0]?.content ?? '').not.toContain('MASQUERADE');
   });
 
@@ -186,5 +186,7 @@ describe('ApplyFirewall', () => {
     expect(notifications.published).toEqual([
       { type: 'FirewallApplied', outcome: 'rolled-back' },
     ]);
+    // the rules that keep members apart are not in place: nothing is routed
+    expect(firewall.routedToInternet).toEqual([]);
   });
 });
