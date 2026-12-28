@@ -234,7 +234,7 @@ describe('renderFirewallRules', () => {
       '-A FORWARD -d 10.0.1.0/24 -m conntrack --ctstate NEW -j DROP',
       '-A FORWARD -d 10.0.2.0/24 -m conntrack --ctstate NEW -j DROP',
       '-A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT',
-      '-A FORWARD -s 10.0.0.0/24 -j ACCEPT',
+      '-A FORWARD -i tun+ -s 10.0.0.0/24 -j ACCEPT',
     ]);
   });
 
