@@ -286,6 +286,14 @@ case "$asked" in
     /usr/lib/openssh/sftp-server | internal-sftp)
         exec /usr/lib/openssh/sftp-server
         ;;
+    'rsync --server --sender -de.'*' . \\#..QNAP.Query.OS')
+        # A QNAP asks for this file to know whether it talks to another one, and
+        # goes on once told it is not there. rrsync hangs up on a missing file:
+        # rsync itself answers, on that one name.
+        flags=\${asked#rsync --server --sender }
+        flags=\${flags%% *}
+        cd "$HOME" && exec /usr/bin/rsync --server --sender "$flags" . '#..QNAP.Query.OS'
+        ;;
     'rsync --server '*)
         # A NAS may ask to follow links (-L), and rrsync refuses that: a link leads
         # out of the home. The request goes on without it, links left aside.
