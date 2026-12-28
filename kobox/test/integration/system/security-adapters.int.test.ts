@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -113,6 +113,81 @@ describe.skipIf(!inContainerAsRoot)('security adapters against the real containe
 
     expect(await adapter.apply(rules)).toBe('unchanged');
   }, 30_000);
+
+  // two members and the internet, each on a network of its own behind the box
+  describe('what the box routes for its tunnels', () => {
+    const NODES = {
+      member: { box: '10.0.0.1', self: '10.0.0.2' },
+      other: { box: '10.0.1.1', self: '10.0.1.2' },
+      internet: { box: '198.51.100.1', self: '198.51.100.2' },
+    } as const;
+    type Node = keyof typeof NODES;
+    const namespaceOf = (node: Node) => `kbx-${node}`;
+    const ip = (...args: readonly string[]) => execFileSync('ip', args, { encoding: 'utf8' });
+    const forwarding = () => execFileSync('sysctl', ['-n', 'net.ipv4.ip_forward'], { encoding: 'utf8' }).trim();
+    let forwardingBefore: string;
+
+    // nobody listens there: refused means the packet arrived and the answer came back
+    const reaches = (from: Node, to: Node): boolean => {
+      const { stderr } = spawnSync(
+        'ip',
+        ['netns', 'exec', namespaceOf(from), 'timeout', '2', 'bash', '-c', `exec 3<>/dev/tcp/${NODES[to].self}/9`],
+        { encoding: 'utf8' },
+      );
+      return stderr.includes('Connection refused');
+    };
+
+    beforeAll(async () => {
+      forwardingBefore = forwarding();
+      execFileSync('sysctl', ['-qw', 'net.ipv4.ip_forward=0']);
+      for (const [index, node] of (Object.keys(NODES) as Node[]).entries()) {
+        const outside = `kbxv${String(index)}`;
+        ip('netns', 'add', namespaceOf(node));
+        ip('link', 'add', outside, 'type', 'veth', 'peer', 'name', 'eth0', 'netns', namespaceOf(node));
+        ip('addr', 'add', `${NODES[node].box}/24`, 'dev', outside);
+        ip('link', 'set', outside, 'up');
+        ip('-n', namespaceOf(node), 'addr', 'add', `${NODES[node].self}/24`, 'dev', 'eth0');
+        ip('-n', namespaceOf(node), 'link', 'set', 'eth0', 'up');
+        // the internet knows no way back to a member: only the box's address answers
+        if (node !== 'internet') {
+          ip('-n', namespaceOf(node), 'route', 'add', 'default', 'via', NODES[node].box);
+        }
+      }
+      const adapter = new IptablesRestoreAdapter(
+        runner,
+        new RtorrentConfigAdapter(runner),
+        new ProcessSocketHealthProbe(runner),
+        SSH_PROBE_PORT,
+      );
+      await adapter.apply(renderFirewallRules(testPolicy()));
+      await adapter.routeToInternet(settings.vpn.tunGwSubnet);
+    }, 30_000);
+
+    afterAll(() => {
+      for (const node of Object.keys(NODES) as Node[]) {
+        ip('netns', 'del', namespaceOf(node));
+      }
+      execFileSync('sysctl', ['-qw', `net.ipv4.ip_forward=${forwardingBefore}`]);
+    });
+
+    it('should_give_the_full_tunnel_the_internet', () => {
+      expect(reaches('member', 'internet')).toBe(true);
+    });
+
+    it.each([
+      ['member', 'other'],
+      ['other', 'member'],
+      ['other', 'internet'],
+      ['internet', 'member'],
+    ] as const)('should_not_let_%s_reach_%s', (from, to) => {
+      // the internet has no route of its own: give it one, the firewall must refuse
+      if (from === 'internet') {
+        ip('-n', namespaceOf(from), 'route', 'replace', 'default', 'via', NODES[from].box);
+      }
+
+      expect(reaches(from, to)).toBe(false);
+    });
+  });
 
   it('should_meter_counters_from_the_live_chains', async () => {
     const meter = new IptablesUsageMeterAdapter(runner);

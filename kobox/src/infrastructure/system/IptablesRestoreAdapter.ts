@@ -60,10 +60,20 @@ export class IptablesRestoreAdapter implements FirewallApplyPort {
     return 'applied';
   }
 
+  // The kernel routes nothing by default, and forgets it was told to at every
+  // boot: no sysctl drop-in, so it never routes before the rules are in place.
+  async routeToInternet(subnet: Cidr): Promise<void> {
+    await this.ensureMasquerade(subnet);
+    await runOrThrow(this.runner, {
+      command: 'sysctl',
+      args: ['-q', '-w', 'net.ipv4.ip_forward=1'],
+    });
+  }
+
   // nat is shared with Docker (embedded DNS DNAT lives there): the VPN
   // masquerade is appended only when missing, mirroring how the shaper owns
   // its mangle rules.
-  async ensureMasquerade(subnet: Cidr): Promise<void> {
+  private async ensureMasquerade(subnet: Cidr): Promise<void> {
     const ruleArgs = [
       'POSTROUTING',
       '-s', subnet.value,

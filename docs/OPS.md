@@ -1040,6 +1040,8 @@ trusted for every port, as on MySB.
   must not shut out whoever is installing it.
 - Members do not reach each other through the VPN: the firewall routes nothing
   towards a tunnel, and only the full tunnel (`tun-gw`) out to the internet.
+  The worker turns the kernel's routing on (`net.ipv4.ip_forward`) each time it
+  has applied those rules, never before them.
 - Locked out of SSH because your address changed: sign in to the portal (the
   web stays open), add your current address, wait for the worker to apply it,
   then connect. The VPN works too. An established SSH session survives every

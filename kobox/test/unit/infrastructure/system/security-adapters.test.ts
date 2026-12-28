@@ -146,27 +146,30 @@ describe('IptablesRestoreAdapter', () => {
 
   // nat is shared with Docker: the masquerade is a targeted check-then-add,
   // never part of the restored ruleset
-  it('should_ensure_the_masquerade_with_a_targeted_check_then_add', async () => {
+  it('should_route_a_tunnel_out_behind_the_address_of_the_box', async () => {
     const natRunner = new NatCheckRunner(1); // -C says absent
 
-    await new IptablesRestoreAdapter(natRunner, files, probe, 22).ensureMasquerade(
+    await new IptablesRestoreAdapter(natRunner, files, probe, 22).routeToInternet(
       Cidr.parse('10.0.0.0/24'),
     );
 
     expect(natRunner.lines).toEqual([
       'iptables -t nat -C POSTROUTING -s 10.0.0.0/24 ! -d 10.0.0.0/24 -j MASQUERADE',
       'iptables -t nat -A POSTROUTING -s 10.0.0.0/24 ! -d 10.0.0.0/24 -j MASQUERADE',
+      'sysctl -q -w net.ipv4.ip_forward=1',
     ]);
   });
 
   it('should_not_duplicate_an_existing_masquerade', async () => {
     const natRunner = new NatCheckRunner(0); // -C says present
 
-    await new IptablesRestoreAdapter(natRunner, files, probe, 22).ensureMasquerade(
+    await new IptablesRestoreAdapter(natRunner, files, probe, 22).routeToInternet(
       Cidr.parse('10.0.0.0/24'),
     );
 
     expect(natRunner.lines.filter((line) => line.includes(' -A '))).toEqual([]);
+    // the kernel forgets routing at every boot, the masquerade in place or not
+    expect(natRunner.lines).toContain('sysctl -q -w net.ipv4.ip_forward=1');
   });
 });
 

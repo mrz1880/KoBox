@@ -5,12 +5,12 @@ import type { RenderedFile } from '../../../domain/shared/files.js';
 // Mirrors the real adapter's idempotence: an identical content is 'unchanged'.
 export class FakeFirewallApply implements FirewallApplyPort {
   readonly applied: RenderedFile[] = [];
-  readonly masquerades: string[] = [];
+  readonly routedToInternet: string[] = [];
   private lastContent: string | undefined;
   private rollbackNext = false;
 
-  ensureMasquerade(subnet: Cidr): Promise<void> {
-    this.masquerades.push(subnet.value);
+  routeToInternet(subnet: Cidr): Promise<void> {
+    this.routedToInternet.push(subnet.value);
     return Promise.resolve();
   }
 
