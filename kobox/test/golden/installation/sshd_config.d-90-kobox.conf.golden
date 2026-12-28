@@ -8,6 +8,7 @@ LoginGraceTime 30
 ClientAliveInterval 300
 ClientAliveCountMax 2
 Match Group kobox-sftp,!sudo
-    ForceCommand internal-sftp
+    ForceCommand /usr/local/lib/kobox-ssh/member-session
+    SetEnv SHLVL=1
     DisableForwarding yes
 Match all

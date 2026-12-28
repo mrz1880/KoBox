@@ -305,6 +305,8 @@ describe('sshd installer (the never-break-SSH guard)', () => {
 
     expect(outcome.state).toBe('installed');
     expect(world.packages.installed).toContain('openssh-server');
+    // what holds a member's rsync to their own folder
+    expect(world.packages.installed).toEqual(expect.arrayContaining(['rsync', 'python3']));
     expect(world.host.contentAt('/etc/ssh/sshd_config.d/90-kobox.conf')).toContain(
       'PermitRootLogin prohibit-password',
     );

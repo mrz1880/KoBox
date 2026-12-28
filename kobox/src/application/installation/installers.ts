@@ -50,6 +50,8 @@ import {
   rutorrentProfilesDir,
   renderShellinaboxDefault,
   renderSmbConf,
+  MEMBER_SESSION_DIR,
+  renderMemberSession,
   renderSshdDropin,
   renderSysctlTweaks,
   SSHD_DROPIN_PATH,
@@ -351,11 +353,12 @@ class SshdInstaller implements ComponentInstaller {
 
   async install(): Promise<InstallOutcome> {
     const { packages, systemd, security, checks } = this.ctx;
-    await packages.ensureInstalled(['openssh-server']);
+    // rsync brings rrsync, a python script: see renderMemberSession
+    await packages.ensureInstalled(['openssh-server', 'rsync', 'python3']);
     const changed = await guardedApply(
       this.ctx,
       this.name,
-      [renderSshdDropin(security.sshPort)],
+      [renderMemberSession(), renderSshdDropin(security.sshPort)],
       () => checks.sshd(),
     );
     if (changed.length > 0) {
@@ -367,6 +370,8 @@ class SshdInstaller implements ComponentInstaller {
   async uninstall(): Promise<void> {
     await this.ctx.host.removeFile(SSHD_DROPIN_PATH);
     await this.ctx.systemd.reloadOrRestart('ssh');
+    // only once sshd no longer sends members to it
+    await this.ctx.host.removeDir(MEMBER_SESSION_DIR);
   }
 }
 
