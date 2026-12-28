@@ -23,6 +23,7 @@ const onDebianAsRoot = process.platform === 'linux' && process.getuid?.() === 0;
 const MEMBER = 'e2esshmember';
 const HOME = `/home/${MEMBER}`;
 const PORT = '2223';
+const RSYNC_SOME_FILES_MISSING = 23;
 
 let dir: string;
 
@@ -141,6 +142,33 @@ describe.skipIf(!onDebianAsRoot)('E2E: what a member may do over SSH', () => {
     expect(copied.status, copied.stderr).toBe(0);
     expect(readFileSync(join(target, 'film.mkv'), 'utf8')).toBe('the film');
     expect(existsSync(join(target, 'way-out'))).toBe(false);
+  });
+
+  // it asks for a file no server has, to know whether it talks to another QNAP:
+  // told "no such file" it goes on, cut off it gives the sync up
+  it('should_tell_a_qnap_the_file_it_asks_about_is_not_there', () => {
+    const { status, stderr } = rsync('-d', `${MEMBER}@127.0.0.1:#..QNAP.Query.OS`, join(dir, 'os'));
+
+    expect(stderr).toContain('No such file or directory');
+    expect(status).toBe(RSYNC_SOME_FILES_MISSING);
+  });
+
+  // what a backup job sends, on the names a download really has
+  it('should_copy_a_folder_with_the_options_of_a_backup_job', () => {
+    const name = "Live [2026] - l'été & co (part 1)";
+    must('runuser', ['-u', MEMBER, '--', 'mkdir', '-p', join(HOME, 'complete', name)]);
+    memberFile(`complete/${name}/a b.mkv`, 'the concert');
+    const target = join(dir, 'job');
+    mkdirSync(target);
+
+    const { status, stderr } = rsync(
+      '-rltDvuSHL', '--partial', '--inplace', '--timeout=600', '--bwlimit=100000', '--delete-after',
+      '--exclude=.@__thumb', '--stats', '--ignore-existing',
+      `${MEMBER}@127.0.0.1:${HOME}/complete/${name}`, `${target}/`,
+    );
+
+    expect(status, stderr).toBe(0);
+    expect(readFileSync(join(target, name, 'a b.mkv'), 'utf8')).toBe('the concert');
   });
 
   it('should_take_files_in_over_rsync', () => {
