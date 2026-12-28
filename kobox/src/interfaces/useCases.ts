@@ -29,6 +29,7 @@ import type {
 } from '../domain/sync/ports.js';
 import { DeprovisionRtorrentInstance } from '../application/torrent/DeprovisionRtorrentInstance.js';
 import { HandleTorrentEvent } from '../application/torrent/HandleTorrentEvent.js';
+import { RunFinishedScripts } from '../application/torrent/RunFinishedScripts.js';
 import { RestartRtorrentInstance } from '../application/torrent/RestartRtorrentInstance.js';
 import { IndexUserMedia } from '../application/media/IndexUserMedia.js';
 import type { MediaRepository, MediaScanPort } from '../domain/media/ports.js';
@@ -132,6 +133,7 @@ import type {
   TorrentInstanceRepository,
   TorrentMetainfoPort,
   TorrentRepository,
+  FinishedScriptsPort,
   UserScriptRunnerPort,
   WatchDirPort,
   FileIndexPort,
@@ -436,7 +438,8 @@ export interface TorrentUseCaseDeps {
   readonly control: RtorrentControlPort;
   readonly hashQueue: HashQueuePort;
   readonly stalledHashChecks: StalledHashCheckRepository;
-  readonly scripts: UserScriptRunnerPort;
+  readonly scripts: FinishedScriptsPort;
+  readonly scriptRunner: UserScriptRunnerPort;
   readonly outbox: MailOutboxPort;
   readonly recycler: ContentRecyclerPort;
   readonly announcers: AnnouncerSink;
@@ -459,6 +462,7 @@ export interface TorrentUseCases {
   readonly setAllowPublicTracker: SetAllowPublicTracker;
   readonly setRecycling: SetRecycling;
   readonly handleEvent: HandleTorrentEvent;
+  readonly runFinishedScripts: RunFinishedScripts;
   readonly renderRutorrentUsers: RenderRutorrentUsers;
   readonly restart: RestartRtorrentInstance;
   readonly indexMedia: IndexUserMedia;
@@ -584,6 +588,7 @@ export function buildTorrentUseCases(deps: TorrentUseCaseDeps): TorrentUseCases 
     setAllowPublicTracker: new SetAllowPublicTracker(deps),
     setRecycling: new SetRecycling(deps),
     handleEvent: new HandleTorrentEvent(deps),
+    runFinishedScripts: new RunFinishedScripts({ users: deps.users, runner: deps.scriptRunner }),
     renderRutorrentUsers: new RenderRutorrentUsers({
       users: deps.users,
       files: deps.config,

@@ -6,15 +6,22 @@ set -euo pipefail
 # Since Phase 1 the rtorrent-<user> unit is provisioned by KoBox itself
 # (ProvisionRtorrentInstance) — no dummy unit needed anymore.
 
-# Phase 2 fixtures: the tracker/blocklist E2E hosts local TLS servers on
+# Phase 2 fixtures: the blocklist E2E hosts local TLS servers on
 # 127.0.0.2 (NOT .1: the domain drops loopback .1 as unusable, like the
 # legacy did) and resolves neutral fixture names to it via /etc/hosts.
 # dns.lookup (getaddrinfo) honors /etc/hosts, so no DNS server is needed.
-for fixture_host in tracker.example.org lists.example.net dyn.example.org ntfy.example.net; do
+for fixture_host in lists.example.net dyn.example.org ntfy.example.net; do
     if ! grep -q "${fixture_host}" /etc/hosts; then
         echo "127.0.0.2 ${fixture_host}" >> /etc/hosts
     fi
 done
+
+# The worker contacts a tracker at a public address only: its fixture answers on
+# one of the documentation range, held by the container itself.
+ip address replace 203.0.113.7/32 dev lo
+if ! grep -q "tracker.example.org" /etc/hosts; then
+    echo "203.0.113.7 tracker.example.org" >> /etc/hosts
+fi
 
 # Network-file targets rendered by the Tracker and Security contexts
 # (bind/dnscrypt/pgl are not installed as services in the container — files

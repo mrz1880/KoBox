@@ -1,7 +1,10 @@
 import { CertExpiry } from '../../domain/tracker/CertExpiry.js';
+import type { Tracker } from '../../domain/tracker/Tracker.js';
 import type { TrackerHost } from '../../domain/tracker/TrackerHost.js';
 import type {
   CertStorePort,
+  DnsResolverPort,
+  FetchedCert,
   TrackerCertPort,
   TrackerNotificationPort,
   TrackerRepository,
@@ -20,6 +23,7 @@ export interface CertCheckReport {
 
 interface Deps {
   readonly trackers: TrackerRepository;
+  readonly dns: DnsResolverPort;
   readonly certPort: TrackerCertPort;
   readonly certStore: CertStorePort;
   readonly notifications: TrackerNotificationPort;
@@ -32,7 +36,7 @@ export class FetchTrackerCert {
   constructor(private readonly deps: Deps) {}
 
   async execute(command: FetchTrackerCertCommand): Promise<CertCheckReport> {
-    const { trackers, certPort, certStore, notifications } = this.deps;
+    const { trackers, certStore, notifications } = this.deps;
     const tracker = await trackers.findByHost(command.host);
     if (!tracker) {
       throw new TrackerNotFoundError(command.host.value);
@@ -45,7 +49,7 @@ export class FetchTrackerCert {
     await trackers.save(locked);
 
     try {
-      const fetched = await certPort.fetch(tracker.host, tracker.port);
+      const fetched = await this.certificateOf(tracker);
 
       if (!fetched) {
         // Promoted tracker: transient failure — defer, keep the cert state.
@@ -78,5 +82,16 @@ export class FetchTrackerCert {
       await trackers.save(tracker).catch(() => undefined);
       throw error instanceof Error ? error : new Error(String(error));
     }
+  }
+
+  // A member's torrent names the tracker, and root makes the call: only a public
+  // address is contacted, never the box itself or its private networks. A name
+  // that does not resolve right now has no certificate to show either.
+  private async certificateOf(tracker: Tracker): Promise<FetchedCert | undefined> {
+    const addresses = await this.deps.dns.resolveA(tracker.host).catch(() => []);
+    const address = addresses.find((candidate) => candidate.isPublic);
+    return address === undefined
+      ? undefined
+      : this.deps.certPort.fetch(tracker.host, tracker.port, address);
   }
 }

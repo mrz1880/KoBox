@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { WallClockHour } from '../../../src/domain/sync/WallClockHour.js';
 import { TransferFailure } from '../../../src/domain/sync/TransferFailure.js';
-import { parseJob, type Job } from '../../../src/application/jobs/contract.js';
+import { parseJob, type Job, type JobLane } from '../../../src/application/jobs/contract.js';
 import type { BackupHostPort } from '../../../src/application/maintenance/BackupHostPort.js';
 import type { MailDelivery } from '../../../src/application/maintenance/MailTransportPort.js';
 import { InMemoryMediaRepository } from '../../../src/infrastructure/persistence/InMemoryMediaRepository.js';
@@ -83,6 +83,7 @@ import { FakeServiceControl } from '../../../src/infrastructure/system/fakes/Fak
 import { FakeSftp } from '../../../src/infrastructure/system/fakes/FakeSftp.js';
 import { FakeSystemAccounts } from '../../../src/infrastructure/system/fakes/FakeSystemAccounts.js';
 import { FakeTorrentMetainfo } from '../../../src/infrastructure/system/fakes/FakeTorrentMetainfo.js';
+import { EnqueueFinishedScripts } from '../../../src/infrastructure/jobs/EnqueueFinishedScripts.js';
 import { FakeUserScriptRunner } from '../../../src/infrastructure/system/fakes/FakeUserScriptRunner.js';
 import { FakeWatchDirs } from '../../../src/infrastructure/system/fakes/FakeWatchDirs.js';
 import { FakeFileIndex } from '../../../src/infrastructure/system/fakes/FakeFileIndex.js';
@@ -154,8 +155,8 @@ class WorkerQueueRecorder implements JobQueuePort {
     return this.inner.enqueueUnique(job);
   }
 
-  claimNextPending(): Promise<ClaimedJob | undefined> {
-    return this.inner.claimNextPending();
+  claimNextPending(lane?: JobLane): Promise<ClaimedJob | undefined> {
+    return this.inner.claimNextPending(lane);
   }
 
   markDone(id: number): Promise<void> {
@@ -407,7 +408,8 @@ beforeEach(() => {
     control: new FakeRtorrentControl(),
     hashQueue,
     stalledHashChecks: new InMemoryStalledHashCheckRepository(),
-    scripts,
+    scripts: new EnqueueFinishedScripts(queue),
+    scriptRunner: scripts,
     announcers: new FakeAnnouncerSink(),
     templates: loadRtorrentTemplates(),
     settings: { koboxBin: '/usr/local/bin/kobox', rtorrentBinary: '/usr/bin/rtorrent' },

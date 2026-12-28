@@ -7,6 +7,7 @@ import { createServer as createTlsServer, type Server } from 'node:tls';
 import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Tracker } from '../../../src/domain/tracker/Tracker.js';
+import { IpAddress } from '../../../src/domain/shared/IpAddress.js';
 import { TrackerHost } from '../../../src/domain/tracker/TrackerHost.js';
 import { TrackerPort } from '../../../src/domain/tracker/TrackerPort.js';
 import { TrackerPrivacy } from '../../../src/domain/tracker/TrackerPrivacy.js';
@@ -90,7 +91,11 @@ describe.skipIf(!onDebianAsRoot)('OpensslTrackerCertAdapter against a real TLS e
     const port = await listen(server);
 
     const adapter = new OpensslTrackerCertAdapter(runner);
-    const fetched = await adapter.fetch(TrackerHost.parse('127.0.0.1'), TrackerPort.parse(port));
+    const fetched = await adapter.fetch(
+      TrackerHost.parse('tracker.example.org'),
+      TrackerPort.parse(port),
+      IpAddress.parse('127.0.0.1'),
+    );
 
     expect(fetched?.pem).toContain('BEGIN CERTIFICATE');
     expect(fetched?.expiresOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
@@ -105,7 +110,11 @@ describe.skipIf(!onDebianAsRoot)('OpensslTrackerCertAdapter against a real TLS e
     await new Promise((resolve) => probe.close(resolve));
 
     expect(
-      await adapter.fetch(TrackerHost.parse('127.0.0.1'), TrackerPort.parse(port)),
+      await adapter.fetch(
+      TrackerHost.parse('tracker.example.org'),
+      TrackerPort.parse(port),
+      IpAddress.parse('127.0.0.1'),
+    ),
     ).toBeUndefined();
   });
 });

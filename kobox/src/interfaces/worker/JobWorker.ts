@@ -1,8 +1,8 @@
 import { messageOf } from '../../domain/shared/errorMessage.js';
-import type { Job } from '../../application/jobs/contract.js';
+import type { Job, JobLane } from '../../application/jobs/contract.js';
 import { followUpsOf, type CompletedJob } from '../../application/jobs/FollowUps.js';
 import { queueFollowUps } from '../../application/jobs/queueFollowUps.js';
-import type { JobQueuePort } from '../../application/jobs/JobQueuePort.js';
+import type { ClaimedJob, JobQueuePort } from '../../application/jobs/JobQueuePort.js';
 import { LoggableService, ManagedService } from '../../domain/maintenance/ManagedService.js';
 import { parseRole } from '../../domain/portal/Role.js';
 import { DynDnsHost } from '../../domain/security/DynDnsHost.js';
@@ -71,11 +71,20 @@ function memberRuleOf(rule: {
 export class JobWorker {
   constructor(private readonly deps: JobWorkerDeps) {}
 
-  async processNext(): Promise<boolean> {
-    const claimed = await this.deps.queue.claimNextPending();
-    if (!claimed) {
-      return false;
-    }
+  async processNext(lane?: JobLane): Promise<boolean> {
+    const started = await this.startNext(lane);
+    await started?.finished;
+    return started !== undefined;
+  }
+
+  // Takes the next job of that lane and starts it. The caller decides whether to
+  // wait for its end.
+  async startNext(lane?: JobLane): Promise<{ readonly finished: Promise<void> } | undefined> {
+    const claimed = await this.deps.queue.claimNextPending(lane);
+    return claimed && { finished: this.run(claimed) };
+  }
+
+  private async run(claimed: ClaimedJob): Promise<void> {
     let completed: CompletedJob;
     try {
       completed = await this.execute(claimed.job);
@@ -85,13 +94,12 @@ export class JobWorker {
         claimed.id,
         messageOf(error),
       );
-      return true;
+      return;
     }
     // Follow-ups are queued only after the job is durably marked done, and
     // outside the try above: a failure to queue one must not re-fail a job
     // whose real work already succeeded.
     await queueFollowUps(this.deps.queue, followUpsOf(completed));
-    return true;
   }
 
   async drain(): Promise<number> {
@@ -291,6 +299,11 @@ export class JobWorker {
           return { ...job, report: verdict };
         }
         return { ...job, report: undefined };
+      case 'run-finished-scripts': {
+        const { username, ...args } = job.payload;
+        await this.deps.torrents.runFinishedScripts.execute(Username.parse(username), args);
+        return job;
+      }
       case 'discover-tracker': {
         const report = await this.deps.trackers.discover.execute({
           url: job.payload.url,

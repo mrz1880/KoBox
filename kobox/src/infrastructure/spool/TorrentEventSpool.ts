@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import {
   chmodSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   renameSync,
@@ -19,6 +20,14 @@ import { readRegularFile } from '../system/regularFile.js';
 
 // An event is a few names and paths; a real one is under 20 kB.
 const MAX_EVENT_BYTES = 64 * 1024;
+
+// How many events of one member wait in the queue at once. The queue is served
+// in order: more would put everybody else's work behind them.
+export const MAX_PENDING_EVENTS_PER_MEMBER = 50;
+
+// How many files one account may leave in the folder, far past what a torrent
+// client produces while the worker is stopped. The rest is dropped.
+export const MAX_HELD_EVENTS_PER_ACCOUNT = 5_000;
 
 export const DEFAULT_SPOOL_DIR = '/var/spool/kobox/events';
 
@@ -57,10 +66,14 @@ export interface SpooledTorrentEvent {
 
 export type UsernameResolver = (uid: number) => Promise<string | undefined>;
 
+// how many events of that member the queue already holds, not started yet
+export type PendingEventsCount = (username: string) => Promise<number>;
+
 export class TorrentEventSpoolSweeper {
   constructor(
     private readonly dir: string,
     private readonly resolveUsername: UsernameResolver,
+    private readonly pendingEventsOf: PendingEventsCount,
   ) {}
 
   async sweep(): Promise<readonly SpooledTorrentEvent[]> {
@@ -73,33 +86,76 @@ export class TorrentEventSpoolSweeper {
       return []; // spool dir not created yet: nothing to sweep
     }
     const events: SpooledTorrentEvent[] = [];
+    const accounts = new Map<number, SweptAccount>();
     for (const name of names) {
       const path = join(this.dir, name);
-      const event = await this.consume(path);
+      const uid = ownerOf(path);
+      if (uid === undefined) {
+        continue;
+      }
+      const account = accounts.get(uid) ?? (await this.accountOf(uid));
+      accounts.set(uid, account);
+      account.held += 1;
+      if (account.held > MAX_HELD_EVENTS_PER_ACCOUNT) {
+        discard(path);
+        continue;
+      }
+      if (account.room === 0) {
+        continue; // waits here until their earlier events are handled
+      }
+      const event = this.consume(path, uid, account.username);
       if (event) {
+        account.room -= 1;
         events.push(event);
       }
     }
     return events;
   }
 
+  private async accountOf(uid: number): Promise<SweptAccount> {
+    const username = await this.resolveUsername(uid);
+    const pending = username === undefined ? 0 : await this.pendingEventsOf(username);
+    return { username, room: Math.max(0, MAX_PENDING_EVENTS_PER_MEMBER - pending), held: 0 };
+  }
+
   // Anything that is not an event is removed (it will never parse); an owner that cannot
   // be resolved is left in place so a transient getent failure retries next
   // sweep instead of silently dropping a legitimate event.
-  private async consume(path: string): Promise<SpooledTorrentEvent | undefined> {
+  private consume(
+    path: string,
+    uid: number,
+    username: string | undefined,
+  ): SpooledTorrentEvent | undefined {
     const file = readRegularFile(path, MAX_EVENT_BYTES);
     const raw = file === undefined ? undefined : parsedObject(file.content);
     if (file === undefined || raw === undefined) {
       discard(path);
       return undefined;
     }
-    const username = await this.resolveUsername(file.ownerUid);
-    if (username === undefined) {
+    // the account is the one that owns the file really read: another one put
+    // there since is looked at next time
+    if (username === undefined || file.ownerUid !== uid) {
       return undefined; // keep the file for a later sweep
     }
     rmSync(path, { force: true });
     // file owner is authoritative — any username in the payload is discarded
     return { username, payload: { ...raw, username } };
+  }
+}
+
+// what one sweep knows of an account that left files in the folder
+interface SweptAccount {
+  readonly username: string | undefined;
+  // how many more of its events the queue takes
+  room: number;
+  held: number;
+}
+
+function ownerOf(path: string): number | undefined {
+  try {
+    return lstatSync(path).uid;
+  } catch {
+    return undefined; // gone since the folder was listed
   }
 }
 

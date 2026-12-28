@@ -3,6 +3,7 @@ import { messageOf } from '../../domain/shared/errorMessage.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseJob } from '../../application/jobs/contract.js';
 import { ensureSpoolDir } from '../../infrastructure/spool/TorrentEventSpool.js';
+import { runMemberPacedLane } from './memberPacedLane.js';
 import { buildContainer, spoolDir, type Container } from '../composition.js';
 
 // Converts spooled rtorrent events (owner-authenticated files) into typed
@@ -16,6 +17,20 @@ async function sweepSpool(c: Container): Promise<void> {
         { username: event.username, error: messageOf(error) },
         'invalid torrent event dropped',
       );
+    }
+  }
+}
+
+async function runBoxLane(
+  c: Container,
+  isStopping: () => boolean,
+  pause: () => Promise<void>,
+): Promise<void> {
+  while (!isStopping()) {
+    await sweepSpool(c);
+    const processed = await c.worker.processNext('box');
+    if (!processed) {
+      await pause();
     }
   }
 }
@@ -50,13 +65,11 @@ async function main(): Promise<void> {
     // filter table from the persisted file, but the nat masquerade lives
     // outside the ruleset (shared table) — reconverge it here.
     await c.queue.enqueue(parseJob('apply-firewall', {}));
-    while (!signal.stopping) {
-      await sweepSpool(c);
-      const processed = await c.worker.processNext();
-      if (!processed) {
-        await sleep(1000);
-      }
-    }
+    const pause = () => sleep(1000);
+    await Promise.all([
+      runBoxLane(c, () => signal.stopping, pause),
+      runMemberPacedLane(c.worker, { isStopping: () => signal.stopping, pause }),
+    ]);
   } finally {
     c.db.close();
   }
@@ -64,5 +77,7 @@ async function main(): Promise<void> {
 
 main().catch((error: unknown) => {
   process.stderr.write(`${messageOf(error)}\n`);
-  process.exitCode = 1;
+  // at once: a transfer under way would keep a worker that no longer works alive
+  // for hours, and systemd starts a new one
+  process.exit(1);
 });

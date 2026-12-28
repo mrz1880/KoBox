@@ -37,6 +37,9 @@ beforeEach(() => {
   addresses = new InMemoryUserAddressRepository();
   dns = new FakeDnsResolver();
   certPort = new FakeTrackerCert();
+  for (const host of ['tracker.example.org', 'a.example.org', 'b.example.org']) {
+    dns.givenAddresses(host, [IpAddress.parse('192.0.2.10')]);
+  }
   certStore = new FakeCertStore();
   notifications = new FakeNotifications();
   files = new FakeRtorrentConfig();
@@ -48,8 +51,45 @@ function discoverUseCase() {
 }
 
 function fetchUseCase() {
-  return new FetchTrackerCert({ trackers, certPort, certStore, notifications });
+  return new FetchTrackerCert({ trackers, dns, certPort, certStore, notifications });
 }
+
+// a member's torrent names the tracker, and root makes the call
+describe('a tracker name that leads inside', () => {
+  const INSIDE = ['127.0.0.2', '10.0.0.5', '192.168.1.1'].map((raw) => IpAddress.parse(raw));
+
+  it('should_not_register_it', async () => {
+    dns.givenAddresses('tracker.example.org', INSIDE);
+
+    const report = await discoverUseCase().execute({
+      url: 'https://tracker.example.org/announce',
+      privacy: 'private',
+      today: TODAY,
+    });
+
+    expect(await trackers.findByHost(HOST)).toBeUndefined();
+    expect(report).toEqual({
+      host: 'tracker.example.org',
+      certCheckWanted: false,
+      whitelistDirty: false,
+    });
+  });
+
+  it('should_never_be_contacted_even_once_known', async () => {
+    await discoverUseCase().execute({
+      url: 'https://tracker.example.org/announce',
+      privacy: 'private',
+      today: TODAY,
+    });
+    certPort.givenCert('tracker.example.org', { pem: 'PEM', expiresOn: '2026-09-15' });
+    dns.givenAddresses('tracker.example.org', INSIDE);
+
+    const report = await fetchUseCase().execute({ host: HOST, now: `${TODAY} 10:00:00` });
+
+    expect(certPort.contacted).toEqual([]);
+    expect(report.promoted).toBe(false);
+  });
+});
 
 describe('DiscoverTrackerFromTorrent', () => {
   it('should_register_a_new_tracker_with_its_resolved_addresses', async () => {
@@ -114,6 +154,7 @@ describe('DiscoverTrackerFromTorrent', () => {
   });
 
   it('should_mark_a_known_tracker_dead_when_dns_no_longer_resolves', async () => {
+    dns.givenAddresses('tracker.example.org', []);
     await trackers.save(aTracker().withAddresses('192.0.2.10').promotedUntil('2026-09-15').build());
     await certStore.install(HOST, 'PEM');
 
@@ -205,6 +246,7 @@ describe('FetchTrackerCert', () => {
     await trackers.save(aTracker().build());
     const failing = new FetchTrackerCert({
       trackers,
+      dns,
       certPort: {
         fetch: () => Promise.reject(new Error('openssl exploded')),
       },
@@ -248,6 +290,7 @@ describe('FetchTrackerCert', () => {
     };
     const failing = new FetchTrackerCert({
       trackers,
+      dns,
       certPort,
       certStore: failingStore,
       notifications,
@@ -316,7 +359,7 @@ describe('RenewTrackerCerts', () => {
     };
     const renew = new RenewTrackerCerts({
       trackers,
-      fetchCert: new FetchTrackerCert({ trackers, certPort: failingPort, certStore, notifications }),
+      fetchCert: new FetchTrackerCert({ trackers, dns, certPort: failingPort, certStore, notifications }),
     });
 
     const report = await renew.execute({ today: TODAY, now: NOW });

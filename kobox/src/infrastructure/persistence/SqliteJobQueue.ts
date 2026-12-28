@@ -1,7 +1,14 @@
 import { messageOf } from '../../domain/shared/errorMessage.js';
 import type { RunningJobsPort } from '../../application/maintenance/WeeklyMaintenancePorts.js';
-import { asc, eq, sql } from 'drizzle-orm';
-import { parseJob, payloadAfterClaim, type Job } from '../../application/jobs/contract.js';
+import { and, asc, count, eq, inArray, notInArray, sql, type SQL } from 'drizzle-orm';
+import {
+  MEMBER_PACED_JOBS,
+  parseJob,
+  payloadAfterClaim,
+  type Job,
+  type JobLane,
+  type JobType,
+} from '../../application/jobs/contract.js';
 import type { ClaimedJob, JobQueuePort } from '../../application/jobs/JobQueuePort.js';
 import type { JobProgressPort, JobState } from '../../application/jobs/JobProgressPort.js';
 import type { KoboxDatabase } from './db.js';
@@ -15,6 +22,28 @@ function storedAfterClaim(payloadJson: string): string {
   } catch {
     return payloadJson;
   }
+}
+
+// the member a job names; none for a payload that cannot be read
+function memberIn(payload: SQL): SQL {
+  return sql`CASE WHEN json_valid(${payload}) THEN json_extract(${payload}, '$.username') END`;
+}
+
+// A poisoned payload names no member: it is claimed like any other, and
+// quarantined there.
+function inLane(lane: JobLane): SQL | undefined {
+  if (lane === 'box') {
+    return notInArray(jobs.type, [...MEMBER_PACED_JOBS]);
+  }
+  const types = sql.join(MEMBER_PACED_JOBS.map((type) => sql`${type}`), sql`, `);
+  return and(
+    inArray(jobs.type, [...MEMBER_PACED_JOBS]),
+    sql`NOT EXISTS (
+      SELECT 1 FROM jobs AS busy
+      WHERE busy.status = 'running' AND busy.type IN (${types})
+        AND ${memberIn(sql`busy.payload_json`)} = ${memberIn(sql`jobs.payload_json`)}
+    )`,
+  );
 }
 
 export class SqliteJobQueue implements JobQueuePort, JobProgressPort, RunningJobsPort {
@@ -59,22 +88,22 @@ export class SqliteJobQueue implements JobQueuePort, JobProgressPort, RunningJob
 
   // pending -> running flips inside one write transaction so two workers can
   // never claim the same job. Payload is re-parsed: the queue trusts nothing.
-  claimNextPending(): Promise<ClaimedJob | undefined> {
+  claimNextPending(lane?: JobLane): Promise<ClaimedJob | undefined> {
     try {
-      return Promise.resolve(this.claimSync());
+      return Promise.resolve(this.claimSync(lane));
     } catch (error) {
       return Promise.reject(error instanceof Error ? error : new Error(String(error)));
     }
   }
 
-  private claimSync(): ClaimedJob | undefined {
+  private claimSync(lane?: JobLane): ClaimedJob | undefined {
     for (;;) {
       const claimed = this.db.orm.transaction(
         (tx) => {
           const row = tx
             .select()
             .from(jobs)
-            .where(eq(jobs.status, 'pending'))
+            .where(and(eq(jobs.status, 'pending'), lane === undefined ? undefined : inLane(lane)))
             .orderBy(asc(jobs.id))
             .limit(1)
             .get();
@@ -114,6 +143,22 @@ export class SqliteJobQueue implements JobQueuePort, JobProgressPort, RunningJob
   stateOf(id: number): Promise<JobState | undefined> {
     const row = this.db.orm.select({ status: jobs.status }).from(jobs).where(eq(jobs.id, id)).get();
     return Promise.resolve(row?.status);
+  }
+
+  // how many jobs of that type wait for that member
+  countPending(type: JobType, username: string): Promise<number> {
+    const row = this.db.orm
+      .select({ waiting: count() })
+      .from(jobs)
+      .where(
+        and(
+          eq(jobs.status, 'pending'),
+          eq(jobs.type, type),
+          sql`${memberIn(sql`jobs.payload_json`)} = ${username}`,
+        ),
+      )
+      .get();
+    return Promise.resolve(row?.waiting ?? 0);
   }
 
   anyRunning(): Promise<boolean> {

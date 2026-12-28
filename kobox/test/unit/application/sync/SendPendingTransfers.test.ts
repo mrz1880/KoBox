@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { WallClockHour } from '../../../../src/domain/sync/WallClockHour.js';
 import { TransferFailure } from '../../../../src/domain/sync/TransferFailure.js';
 import { SendPendingTransfers } from '../../../../src/application/sync/SendPendingTransfers.js';
@@ -208,5 +208,111 @@ describe('SendPendingTransfers on a contact with the machine', () => {
     await useCase.execute(SCHEDULED_PASS);
 
     expect((await destinations.findByUsername(alice))?.identity).toEqual(identity);
+  });
+});
+
+// a member's line can be as slow as they make it: only their own files wait
+describe('SendPendingTransfers side by side', () => {
+  const bob = Username.parse('bob');
+
+  async function twoMembers() {
+    const users = new InMemoryUserRepository();
+    const destinations = new InMemorySyncDestinationRepository();
+    const transfers = new InMemorySyncTransferRepository();
+    for (const [index, username] of [alice, bob].entries()) {
+      await users.save(
+        new UserBuilder()
+          .withUsername(username.value)
+          .withScgiPort(51101 + index)
+          .withRtorrentPort(45000 + index)
+          .build(),
+      );
+      await destinations.save(
+        SyncDestination.define({
+          username,
+          host: RemoteHost.parse('nas.example.org'),
+          port: RemotePort.parse(22),
+          account: RemoteAccount.parse('seedbox'),
+          sealedPassword: 'sealed',
+          path: RemotePath.parse('/volume1/torrents'),
+          batchSize: TransferBatchSize.unlimited(),
+          placement: LoneFilePlacement.besideTheOthers,
+          sendHour: SendHour.parse(2),
+        }),
+      );
+      for (const name of ['one.mkv', 'two.mkv']) {
+        await transfers.queue(
+          SyncTransfer.queue({
+            username,
+            label: Label.parse('Series'),
+            source: LocalPath.parse(`/home/${username.value}/rtorrent/complete/Series/${name}`),
+            queuedAt: NOW,
+          }),
+        );
+      }
+    }
+    const sent: string[] = [];
+    let release = (): void => undefined;
+    const slowLine = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const useCase = new SendPendingTransfers({
+      users,
+      credentials: new InMemoryPortalCredentialsRepository(),
+      destinations,
+      transfers,
+      instances: new InMemoryTorrentInstanceRepository(),
+      outbox: new InMemoryMailOutbox(),
+      opener: { open: () => Promise.resolve(RemotePassword.parse('opened')) },
+      transport: {
+        send: async ({ destination, source }) => {
+          sent.push(source.value);
+          if (destination.username.equals(alice)) {
+            await slowLine;
+          }
+          return { ok: true };
+        },
+      },
+      facts: { isDirectory: () => Promise.resolve(false), exists: () => Promise.resolve(true) },
+      clock: () => NOW,
+      wallClock: () => WallClockHour.parse('2026-08-15 02'),
+    });
+    const sentOf = (username: Username) =>
+      sent.filter((source) => source.startsWith(`/home/${username.value}/`)).length;
+    return { users, transfers, useCase, release: () => { release(); }, sentOf };
+  }
+
+  it('should_send_the_others_files_while_one_members_are_leaving', async () => {
+    const { transfers, useCase, release, sentOf } = await twoMembers();
+
+    const pass = useCase.execute(SCHEDULED_PASS);
+    await vi.waitFor(async () => {
+      expect(await transfers.countByState(bob, 'sent')).toBe(2);
+    });
+
+    expect(sentOf(alice)).toBe(1);
+    // the next hour's pass neither waits for alice nor sends her file twice
+    await useCase.execute(SCHEDULED_PASS);
+    expect(sentOf(alice)).toBe(1);
+    release();
+    await pass;
+    expect(await transfers.countByState(alice, 'sent')).toBe(2);
+  });
+
+  it('should_send_nothing_more_for_a_member_closed_meanwhile', async () => {
+    const { users, transfers, useCase, release, sentOf } = await twoMembers();
+    const pass = useCase.execute(SCHEDULED_PASS);
+    await vi.waitFor(() => {
+      expect(sentOf(alice)).toBe(1);
+    });
+
+    const user = await users.findByUsername(alice);
+    if (user === undefined) throw new Error('alice is missing');
+    await users.save(user.suspend().user);
+    release();
+    await pass;
+
+    expect(sentOf(alice)).toBe(1);
+    expect(await transfers.countByState(alice, 'waiting')).toBe(1);
   });
 });

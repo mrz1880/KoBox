@@ -16,11 +16,11 @@ describe('FakeTrackerCert', () => {
   it('should_serve_preloaded_certs_and_undefined_otherwise', async () => {
     const fake = new FakeTrackerCert();
     fake.givenCert('tracker.example.org', { pem: 'PEM', expiresOn: '2026-09-15' });
-    expect(await fake.fetch(host, TrackerPort.parse(443))).toEqual({
+    expect(await fake.fetch(host, TrackerPort.parse(443), IpAddress.parse('192.0.2.10'))).toEqual({
       pem: 'PEM',
       expiresOn: '2026-09-15',
     });
-    expect(await fake.fetch(TrackerHost.parse('other.example.net'), TrackerPort.parse(443)))
+    expect(await fake.fetch(TrackerHost.parse('other.example.net'), TrackerPort.parse(443), IpAddress.parse('192.0.2.10')))
       .toBeUndefined();
   });
 });

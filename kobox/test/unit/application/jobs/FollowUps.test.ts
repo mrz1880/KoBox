@@ -94,6 +94,14 @@ const cases: readonly (readonly [string, CompletedJob, readonly FollowUp[]])[] =
     [join(parseJob('index-media', {}))],
   ],
   [
+    'a member script run on a finished download: the listing again, it may have moved files',
+    {
+      type: 'run-finished-scripts',
+      payload: { username: 'alice', basePath: '', directory: '', label: '', name: 'x' },
+    },
+    [join(parseJob('index-media', {}))],
+  ],
+  [
     'a download finished in a scheduled folder: the media listing only',
     {
       type: 'torrent-event',

@@ -42,9 +42,14 @@ export interface FetchedCert {
 }
 
 // undefined = no TLS answer (timeout, refused, no certificate presented) —
-// a normal outcome for plain-http trackers, NOT an exception path.
+// a normal outcome for plain-http trackers, NOT an exception path. The address
+// is the one the caller checked: looking the name up again could give another.
 export interface TrackerCertPort {
-  fetch(host: TrackerHost, port: TrackerPort): Promise<FetchedCert | undefined>;
+  fetch(
+    host: TrackerHost,
+    port: TrackerPort,
+    address: IpAddress,
+  ): Promise<FetchedCert | undefined>;
 }
 
 export interface CertStorePort {

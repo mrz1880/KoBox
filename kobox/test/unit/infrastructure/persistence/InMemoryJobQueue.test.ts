@@ -40,4 +40,32 @@ describe('the in-memory job queue', () => {
 
     expect(queue.failures()).toEqual([{ id, job: resumeAlice, error: 'alice not found' }]);
   });
+
+  // what lasts as long as a member makes it last runs beside the queue
+  it('should_hand_the_boxs_work_and_the_members_out_separately', async () => {
+    const queue = new InMemoryJobQueue();
+    const send = (username?: string) =>
+      parseJob('send-pending-transfers', username === undefined ? {} : { username });
+    const scripts = parseJob('run-finished-scripts', {
+      username: 'alice', basePath: '', directory: '', label: '', name: 'x',
+    });
+    for (const job of [scripts, send('alice'), send('bob'), send(), send()]) {
+      await queue.enqueue(job);
+    }
+    await queue.enqueue(parseJob('apply-firewall', {}));
+
+    expect((await queue.claimNextPending('box'))?.job.type).toBe('apply-firewall');
+    expect(await queue.claimNextPending('box')).toBeUndefined();
+
+    const first = await queue.claimNextPending('member-paced');
+    expect(first?.job).toEqual(scripts);
+    // alice has one running: bob goes, and the passes over everybody
+    expect((await queue.claimNextPending('member-paced'))?.job).toEqual(send('bob'));
+    expect((await queue.claimNextPending('member-paced'))?.job).toEqual(send());
+    expect((await queue.claimNextPending('member-paced'))?.job).toEqual(send());
+    expect(await queue.claimNextPending('member-paced')).toBeUndefined();
+
+    await queue.markDone(first?.id ?? 0);
+    expect((await queue.claimNextPending('member-paced'))?.job).toEqual(send('alice'));
+  });
 });

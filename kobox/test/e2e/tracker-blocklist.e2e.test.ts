@@ -35,6 +35,8 @@ const TRACKER_TLS_PORT = 8443;
 const LISTS_HOST = 'lists.example.net';
 const LISTS_PORT = 8444;
 const FIXTURE_IP = '127.0.0.2';
+// public, as the worker requires of a tracker; held by the container itself
+const TRACKER_IP = '203.0.113.7';
 const PEM_PATH = `/etc/ssl/certs/${TRACKER_HOST}.pem`;
 const ZONES = '/etc/bind/kobox.zones.blacklists';
 const BLOCKED_NAMES = '/etc/dnscrypt-proxy/blocked-names.txt';
@@ -121,13 +123,13 @@ describe.skipIf(!onDebianAsRoot)('E2E: tracker discovery, certs, whitelist and b
 
     sh('bash', ['docker/e2e-setup.sh'], { env: process.env });
 
-    // local TLS "tracker" answering openssl s_client on 127.0.0.2:8443
+    // local TLS "tracker" answering openssl s_client on 203.0.113.7:8443
     const trackerKeys = generateCert(TRACKER_HOST, `DNS:${TRACKER_HOST}`, [
       // openssl's default is an authority, which the box refuses to trust
       'basicConstraints=critical,CA:FALSE',
     ]);
     trackerTls = createTlsServer({ key: trackerKeys.key, cert: trackerKeys.cert });
-    await new Promise<void>((resolve) => trackerTls?.listen(TRACKER_TLS_PORT, FIXTURE_IP, resolve));
+    await new Promise<void>((resolve) => trackerTls?.listen(TRACKER_TLS_PORT, TRACKER_IP, resolve));
 
     // local https server for the iblocklist catalog + the list bodies
     const listsKeys = generateCert(LISTS_HOST, `DNS:${LISTS_HOST}`);
@@ -213,7 +215,7 @@ describe.skipIf(!onDebianAsRoot)('E2E: tracker discovery, certs, whitelist and b
     expect(tracker?.check_state).toBe('none');
     expect(String(tracker?.cert_expiration)).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(readFileSync(PEM_PATH, 'utf8')).toContain('BEGIN CERTIFICATE');
-    expect(dbRow('SELECT ipv4 FROM tracker_ipv4')?.ipv4).toBe(FIXTURE_IP);
+    expect(dbRow('SELECT ipv4 FROM tracker_ipv4')?.ipv4).toBe(TRACKER_IP);
   }, 60_000);
 
   it('should_render_the_whitelist_files_with_users_and_trackers', async () => {

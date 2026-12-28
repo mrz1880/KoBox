@@ -177,6 +177,9 @@ export function followUpsOf(completed: CompletedJob): readonly FollowUp[] {
         queueAnother(parseJob('apply-firewall', {})),
         queueAnother(parseJob('render-rutorrent-users', {})),
       ];
+    // a member's script may have moved or renamed what just landed
+    case 'run-finished-scripts':
+      return [join(parseJob('index-media', {}))];
     // what landed on disk just changed: refresh the media listing; a download
     // finished in a folder that sends straight away leaves at once
     case 'torrent-event':
