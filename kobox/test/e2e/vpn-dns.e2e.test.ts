@@ -7,25 +7,25 @@ import { renderBindOptions } from '../../src/domain/installation/rendering.js';
 import { Cidr } from '../../src/domain/security/Cidr.js';
 
 // A VPN client is told to resolve through the tunnel's address: a real named,
-// with the options the installer lays down, asked from a network of its own.
+// with the options the installer lays down. The box and its client each have a
+// network of their own, away from the tunnels and firewall other suites set up.
 const onDebianAsRoot = process.platform === 'linux' && process.getuid?.() === 0;
 const TUNNEL = Cidr.parse('10.0.0.0/24');
 const CLIENT = '10.0.0.2';
 const STRANGER = '198.51.100.2';
-const NAMESPACE = 'kbx-vpn-dns';
-const DOOR = 'kbxdns0';
+const BOX_NET = 'kbx-dns-box';
+const CLIENT_NET = 'kbx-dns-client';
 const ANSWER = '192.0.2.53';
 
 let dir: string;
 let named: ChildProcess | undefined;
-let serviceWasRunning = false;
 
 const sh = (command: string, args: readonly string[]) =>
   execFileSync(command, args, { encoding: 'utf8', stdio: 'pipe' });
 const ask = (from: string) =>
   spawnSync(
     'ip',
-    ['netns', 'exec', NAMESPACE, 'dig', '-b', from, '+time=1', '+tries=1', `@${TUNNEL.gatewayAddress}`, 'box.test', 'A'],
+    ['netns', 'exec', CLIENT_NET, 'dig', '-b', from, '+time=1', '+tries=1', `@${TUNNEL.gatewayAddress}`, 'box.test', 'A'],
     { encoding: 'utf8' },
   ).stdout;
 
@@ -42,8 +42,10 @@ describe.skipIf(!onDebianAsRoot)('E2E: the resolver a VPN client is told to use'
   beforeAll(() => {
     dir = mkdtempSync(join(tmpdir(), 'kobox-vpn-dns-'));
     sh('sh', ['-c', 'apt-get update -qq && apt-get install -y -qq bind9 bind9-dnsutils']);
-    serviceWasRunning = spawnSync('systemctl', ['is-active', '--quiet', 'named']).status === 0;
-    sh('systemctl', ['stop', 'named']);
+    for (const net of [BOX_NET, CLIENT_NET]) {
+      sh('ip', ['netns', 'add', net]);
+      sh('ip', ['-n', net, 'link', 'set', 'lo', 'up']);
+    }
     writeFileSync(
       join(dir, 'box.test.zone'),
       `$TTL 60\n@ IN SOA box.test. root.box.test. 1 60 60 60 60\n@ IN NS box.test.\n@ IN A ${ANSWER}\n`,
@@ -56,25 +58,24 @@ describe.skipIf(!onDebianAsRoot)('E2E: the resolver a VPN client is told to use'
       ].join('\n'),
     );
     // as at boot: the resolver is up before the tunnel is
-    named = spawn('named', ['-g', '-c', join(dir, 'named.conf')], { stdio: 'ignore' });
+    named = spawn('ip', ['netns', 'exec', BOX_NET, 'named', '-g', '-c', join(dir, 'named.conf')], {
+      stdio: 'ignore',
+    });
     sh('sleep', ['2']);
-    sh('ip', ['netns', 'add', NAMESPACE]);
-    sh('ip', ['link', 'add', DOOR, 'type', 'veth', 'peer', 'name', 'eth0', 'netns', NAMESPACE]);
-    sh('ip', ['addr', 'add', `${TUNNEL.gatewayAddress}/24`, 'dev', DOOR]);
-    sh('ip', ['link', 'set', DOOR, 'up']);
+    sh('ip', ['-n', BOX_NET, 'link', 'add', 'tun0', 'type', 'veth', 'peer', 'name', 'tun0', 'netns', CLIENT_NET]);
+    sh('ip', ['-n', BOX_NET, 'addr', 'add', `${TUNNEL.gatewayAddress}/24`, 'dev', 'tun0']);
+    sh('ip', ['-n', BOX_NET, 'link', 'set', 'tun0', 'up']);
+    sh('ip', ['-n', BOX_NET, 'route', 'add', `${STRANGER}/32`, 'dev', 'tun0']);
     for (const address of [`${CLIENT}/24`, `${STRANGER}/32`]) {
-      sh('ip', ['-n', NAMESPACE, 'addr', 'add', address, 'dev', 'eth0']);
+      sh('ip', ['-n', CLIENT_NET, 'addr', 'add', address, 'dev', 'tun0']);
     }
-    sh('ip', ['-n', NAMESPACE, 'link', 'set', 'eth0', 'up']);
-    sh('ip', ['route', 'add', `${STRANGER}/32`, 'dev', DOOR]);
+    sh('ip', ['-n', CLIENT_NET, 'link', 'set', 'tun0', 'up']);
   }, 180_000);
 
   afterAll(() => {
     named?.kill();
-    spawnSync('ip', ['netns', 'del', NAMESPACE]);
-    spawnSync('ip', ['link', 'del', DOOR]);
-    if (serviceWasRunning) {
-      sh('systemctl', ['start', 'named']);
+    for (const net of [BOX_NET, CLIENT_NET]) {
+      spawnSync('ip', ['netns', 'del', net]);
     }
     rmSync(dir, { recursive: true, force: true });
   });
