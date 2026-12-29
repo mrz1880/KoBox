@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Username } from '../../../../src/domain/user/Username.js';
 import { describe, expect, it } from 'vitest';
+import { Cidr } from '../../../../src/domain/security/Cidr.js';
 import {
   InvalidWorkerEnvError,
   renderAptSources,
@@ -57,6 +58,8 @@ function expectGolden(name: string, actual: string): void {
   }
   expect(actual).toBe(readFileSync(goldenPath, 'utf8'));
 }
+
+const VPN_SUBNETS = ['10.0.0.0/24', '10.0.1.0/24', '10.0.2.0/24'].map((raw) => Cidr.parse(raw));
 
 describe('installation rendering', () => {
   it('should_render_the_worker_unit_golden', () => {
@@ -720,7 +723,7 @@ describe('installation rendering', () => {
     expect(local.content).toContain('include "/etc/bind/kobox.zones.blacklists";');
     expectGolden('named.conf.local.golden', local.content);
 
-    const options = renderBindOptions({ dnscryptForwarder: true });
+    const options = renderBindOptions({ dnscryptForwarder: true, vpnSubnets: VPN_SUBNETS });
     expect(options.path).toBe('/etc/bind/named.conf.options');
     expect(options.content).toContain('port 52');
     expectGolden('named.conf.options.golden', options.content);
@@ -729,7 +732,7 @@ describe('installation rendering', () => {
   it('should_render_bind_with_direct_recursion_when_dnscrypt_is_unavailable', () => {
     // where Debian does not package dnscrypt-proxy, bind must still resolve
     // (forward-only to a dead port would break the whole box's DNS)
-    const options = renderBindOptions({ dnscryptForwarder: false });
+    const options = renderBindOptions({ dnscryptForwarder: false, vpnSubnets: VPN_SUBNETS });
     expect(options.content).not.toContain('forward only');
     expect(options.content).not.toContain('port 52');
     expectGolden('named.conf.options-direct.golden', options.content);
@@ -781,7 +784,7 @@ describe('installation rendering: who may read and run each file', () => {
     ['port check', () => renderRutorrentPortCheck(), '0644', 'root', 'root'],
     ['plugins', () => renderRutorrentPlugins(), '0644', 'root', 'root'],
     ['bind local', () => renderBindLocal(), '0644', 'root', 'bind'],
-    ['bind options', () => renderBindOptions({ dnscryptForwarder: true }), '0644', 'root', 'bind'],
+    ['bind options', () => renderBindOptions({ dnscryptForwarder: true, vpnSubnets: VPN_SUBNETS }), '0644', 'root', 'bind'],
     ['dnscrypt socket', () => renderDnscryptSocketDropIn(), '0644', 'root', 'root'],
     ['dnscrypt config', () => renderDnscryptConfig(), '0644', 'root', 'root'],
   ])('should_install_the_%s_with_the_expected_permissions', (_name, render, mode, owner, group) => {
@@ -815,7 +818,7 @@ describe('installation rendering: who may read and run each file', () => {
     ['default theme', () => renderRutorrentDefaultTheme(), '/var/www/rutorrent/plugins/theme/conf.local.php'],
     ['plugins', () => renderRutorrentPlugins(), '/var/www/rutorrent/conf/plugins.ini'],
     ['bind local', () => renderBindLocal(), '/etc/bind/named.conf.local'],
-    ['bind options', () => renderBindOptions({ dnscryptForwarder: false }), '/etc/bind/named.conf.options'],
+    ['bind options', () => renderBindOptions({ dnscryptForwarder: false, vpnSubnets: VPN_SUBNETS }), '/etc/bind/named.conf.options'],
     ['dnscrypt socket', () => renderDnscryptSocketDropIn(), '/etc/systemd/system/dnscrypt-proxy.socket.d/90-kobox.conf'],
     ['dnscrypt config', () => renderDnscryptConfig(), '/etc/dnscrypt-proxy/dnscrypt-proxy.toml'],
   ])('should_write_the_%s_where_its_consumer_reads_it', (_name, render, path) => {

@@ -77,6 +77,7 @@ import { fail2banManagedPaths } from '../../domain/security/rendering.js';
 import {
   PORTAL_GROUP,
   VPN_VARIANTS,
+  subnetOf,
   renderOpenVpnServer,
   vpnClientAddressDir,
 } from '../../domain/security/vpn.js';
@@ -793,7 +794,7 @@ class BindInstaller implements ComponentInstaller {
   constructor(private readonly ctx: InstallerContext) {}
 
   async install(): Promise<InstallOutcome> {
-    const { packages, host, systemd, checks } = this.ctx;
+    const { packages, host, systemd, checks, security } = this.ctx;
     await packages.ensureInstalled(['bind9', 'bind9-utils']);
     // seed only: render-whitelist owns the real zone content
     await host.ensureFile({
@@ -806,10 +807,11 @@ class BindInstaller implements ComponentInstaller {
     // the dnscrypt component ran first (catalog dependency): forward to it
     // only when it actually landed
     const dnscryptForwarder = await packages.isInstalled('dnscrypt-proxy');
+    const vpnSubnets = VPN_VARIANTS.map((variant) => subnetOf(variant, security.vpn));
     const changed = await guardedApply(
       this.ctx,
       this.name,
-      [renderBindLocal(), renderBindOptions({ dnscryptForwarder })],
+      [renderBindLocal(), renderBindOptions({ dnscryptForwarder, vpnSubnets })],
       () => checks.bind(),
     );
     await systemd.enable('named', { now: true });

@@ -166,7 +166,9 @@ pgl was never packaged for Debian 12; KoBox replaces it (decision 2026-07-25):
 ## DNS: switching the box to its local resolver
 
 `kobox install` never touches `/etc/resolv.conf` (the legacy clobbered it).
-bind listens on 127.0.0.1 with the KoBox blacklist zones and
+bind listens on 127.0.0.1 and on the box's address in each VPN tunnel, which is
+the resolver every VPN client is told to use (and nobody else is answered), with
+the KoBox blacklist zones, and
 forwards to `dnscrypt-proxy` on 127.0.0.1:52, which Debian 13 packages again,
 so queries leave the box encrypted. Where dnscrypt-proxy is not packaged, the
 component reports `skipped` and bind recurses directly. To make the box itself

@@ -522,6 +522,8 @@ describe('bind installer', () => {
     await installer(world, 'dnscrypt').install(); // dnscrypt-proxy available here
     await installer(world, 'bind').install();
     expect(world.host.contentAt('/etc/bind/named.conf.options')).toContain('port 52');
+    // the servers push their own address as the resolver of every VPN client
+    expect(world.host.contentAt('/etc/bind/named.conf.options')).toContain('10.0.0.1; 10.0.1.1; 10.0.2.1;');
 
     const debian12 = buildWorld();
     debian12.packages.markUnavailable('dnscrypt-proxy');
