@@ -1,3 +1,4 @@
+import type { Cidr } from '../security/Cidr.js';
 import {
   DEBIAN_RELEASE,
   PHP_FPM,
@@ -1169,6 +1170,8 @@ export interface BindOptionsSettings {
   // bind recurses directly, since forward-only to a dead port would take the
   // whole box's DNS down
   readonly dnscryptForwarder: boolean;
+  // each server pushes its own address as the resolver of its clients
+  readonly vpnSubnets: readonly Cidr[];
 }
 
 // Where bind forwards and where dnscrypt-proxy listens: one address, two configs.
@@ -1183,15 +1186,19 @@ export function renderBindOptions(settings: BindOptionsSettings): RenderedFile {
         '    dnssec-validation no;',
       ]
     : ['    dnssec-validation auto;'];
+  const listenOn = ['127.0.0.1', ...settings.vpnSubnets.map((subnet) => subnet.gatewayAddress)];
+  const allowed = ['localhost', ...settings.vpnSubnets.map((subnet) => subnet.value)];
+  const listOf = (entries: readonly string[]) => `{ ${entries.join('; ')}; }`;
   return {
     path: '/etc/bind/named.conf.options',
     content: [
       managedHeader('//'),
       'options {',
       '    directory "/var/cache/bind";',
-      '    listen-on { 127.0.0.1; };',
+      "    // the tunnels' own addresses: what every VPN client is told to ask",
+      `    listen-on ${listOf(listenOn)};`,
       '    listen-on-v6 { ::1; };',
-      '    allow-query { localhost; };',
+      `    allow-query ${listOf(allowed)};`,
       '    recursion yes;',
       ...resolution,
       '};',
