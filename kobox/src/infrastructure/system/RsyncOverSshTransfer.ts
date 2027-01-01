@@ -1,10 +1,11 @@
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { SYNC_GROUP } from '../../domain/installation/platform.js';
 import type { FileTransferPort, TransferOutcome } from '../../domain/sync/ports.js';
 import { TransferFailure } from '../../domain/sync/TransferFailure.js';
-import { asMember } from './asMember.js';
-import { runOrThrow, type CommandResult, type CommandRunner } from './CommandRunner.js';
+import { runOrThrow, type CommandRequest, type CommandResult, type CommandRunner } from './CommandRunner.js';
+import type { Username } from '../../domain/user/Username.js';
 import { KNOWN_HOSTS_DIR, KnownHosts, presentsAnotherIdentity } from './KnownHosts.js';
 
 // Large files over a home link: generous, but never unbounded. A transfer that
@@ -31,6 +32,18 @@ function explain(stderr: string, exitCode: number): TransferFailure {
   }
   const firstLine = stderr.trim().split('\n')[0] ?? '';
   return firstLine === '' ? TransferFailure.stopped(exitCode) : TransferFailure.reported(firstLine);
+}
+
+// The member's own account, under the group that keeps KoBox's sending out of
+// their fair use. rsync takes aliases from ~/.popt, and an alias can name a
+// command: it is given no home to find one in, or the member would run theirs
+// under that group.
+function asMemberForSync(username: Username, args: readonly string[]): CommandRequest {
+  const groups = ['-g', SYNC_GROUP, '-G', username.value];
+  return {
+    command: 'runuser',
+    args: ['-u', username.value, ...groups, '--', 'env', 'HOME=/nonexistent', 'rsync', ...args],
+  };
 }
 
 type SendRequest = Parameters<FileTransferPort['send']>[0];
@@ -61,9 +74,9 @@ export class RsyncOverSshTransfer implements FileTransferPort {
     const { destination, password, source, remoteFolder } = request;
     const remoteShellWith = (identity: readonly string[]): readonly string[] => {
       const sshOptions = [
+        ...identity,
         '-p',
         String(destination.port.value),
-        ...identity,
         '-o',
         'PubkeyAuthentication=no',
         '-o',
@@ -109,14 +122,18 @@ export class RsyncOverSshTransfer implements FileTransferPort {
     //
     // As the member: the path came from an event of theirs, and what they
     // cannot read themselves is not theirs to send.
+    //
+    // -F none: ssh finds the member's ~/.ssh/config whatever HOME says, and a
+    // ProxyCommand there is a command too.
+    await runOrThrow(this.runner, { command: 'groupadd', args: ['-f', SYNC_GROUP] });
     const result = await this.withIdentityFor(request, (knownHosts) =>
       this.runner.run({
-        ...asMember(destination.username, 'rsync', [
+        ...asMemberForSync(destination.username, [
           '--archive',
           '--partial',
           '--append-verify',
           '--timeout=120',
-          ...remoteShellWith(this.knownHosts.sshOptionsFrom(knownHosts)),
+          ...remoteShellWith(['-F', 'none', ...this.knownHosts.sshOptionsFrom(knownHosts)]),
           source.value,
           `${target}:${remoteFolder}/`,
         ]),

@@ -104,6 +104,14 @@ describe('ApplyFirewall', () => {
     expect(firewall.applied.at(-1)?.content).toContain('-A kobox-scgi -m owner --uid-owner 990 -j RETURN');
   });
 
+  it('should_stop_counting_what_kobox_sends_once_the_sync_group_exists', async () => {
+    identity.syncGroupGid = 1700;
+
+    await useCase.execute();
+
+    expect(firewall.applied.at(-1)?.content).toContain('-A kobox-meter-out -m owner --gid-owner 1700 -j RETURN');
+  });
+
   it('should_not_trust_a_private_address_an_older_release_recorded', async () => {
     await repo.save(aUser().build());
     identity.setUid('alice', 1001);

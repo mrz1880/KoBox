@@ -225,6 +225,13 @@ describe('kobox-core installer', () => {
     expect(world.host.groups).toContain('kobox-users');
   });
 
+  // the firewall applied at the end of the install names it
+  it('should_create_the_group_kobox_sends_files_under', async () => {
+    await installer(world, 'kobox-core').install();
+
+    expect(world.host.groups).toContain('kobox-sync');
+  });
+
   it('should_create_dirs_render_units_and_activate_the_worker', async () => {
     const outcome = await installer(world, 'kobox-core').install();
 

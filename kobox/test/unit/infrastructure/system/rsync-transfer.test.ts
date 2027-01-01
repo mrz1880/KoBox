@@ -113,10 +113,38 @@ describe('RsyncOverSshTransfer', () => {
     });
 
     expect(runner.rsyncs().at(-1)).toMatchObject({ command: 'runuser' });
-    expect(runner.rsyncs().at(-1)?.args.slice(0, 4)).toEqual(['-u', 'alice', '--', 'rsync']);
+    expect(runner.rsyncs().at(-1)?.args.slice(0, 2)).toEqual(['-u', 'alice']);
     expect(seen).toEqual(['nas.example.org ssh-ed25519 AAAA\n']);
     expect(runner.calls.find((call) => call.command === 'chown')?.args.slice(0, 2)).toEqual(['-R', 'root:alice']);
     expect(readdirSync(scratch)).toEqual([]);
+  });
+
+  // the firewall tells KoBox's own sending from the member's traffic by this
+  // group; the member's own stays, or their files could not be read
+  it('should_send_under_the_sync_group_and_still_read_what_the_member_reads', async () => {
+    const runner = new ScriptedRunner();
+
+    await transfer(runner);
+
+    const sent = runner.calls.findIndex((call) => call.command === 'runuser');
+    expect(runner.calls[sent]?.args.slice(0, 7)).toEqual([
+      '-u', 'alice', '-g', 'kobox-sync', '-G', 'alice', '--',
+    ]);
+    const made = runner.calls.findIndex((call) => call.command === 'groupadd');
+    expect(runner.calls[made]?.args).toEqual(['-f', 'kobox-sync']);
+    expect(made).toBeLessThan(sent);
+  });
+
+  // either file can name a command, which would run under the sync group: out
+  // of the count and of the throttle
+  it('should_read_neither_the_ssh_nor_the_rsync_settings_of_the_member', async () => {
+    const runner = new ScriptedRunner();
+
+    await transfer(runner);
+
+    const argv = runner.calls.find((call) => call.command === 'runuser')?.args ?? [];
+    expect(argv.slice(7, 10)).toEqual(['env', 'HOME=/nonexistent', 'rsync']);
+    expect(argv.join(' ')).toContain('ssh -F none ');
   });
 
   it('should_make_the_remote_folders_with_rsync_alone_before_it_copies', async () => {

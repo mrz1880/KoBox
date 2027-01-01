@@ -126,8 +126,22 @@ function shapingClass(): string {
 
 // UDP to a documentation address: it leaves through eth0 under the member's uid
 // and is counted there, whether or not anything answers.
+const SEND = 'for i in {1..100}; do head -c 1000 /dev/zero > /dev/udp/203.0.113.99/9; done';
+
 function sendTrafficAsMember(): void {
-  sh('runuser', ['-u', USER, '--', 'bash', '-c', 'for i in {1..100}; do head -c 1000 /dev/zero > /dev/udp/203.0.113.99/9; done']);
+  sh('runuser', ['-u', USER, '--', 'bash', '-c', SEND]);
+}
+
+// the same, as KoBox sends their downloads home
+function sendTrafficAsSync(): void {
+  sh('runuser', ['-u', USER, '-g', 'kobox-sync', '-G', USER, '--', 'bash', '-c', SEND]);
+}
+
+// bytes of the member's that the throttle slows down
+function shapedBytes(): number {
+  const classes = sh('tc', ['-s', 'class', 'show', 'dev', 'eth0']);
+  const ours = classes.split(/^class /m).find((block) => block.includes(shapingClass()));
+  return Number(/Sent (\d+) bytes/.exec(ours ?? '')?.[1]);
 }
 
 describe.skipIf(!onDebianAsRoot)('E2E: security & network — the user-h slice', () => {
@@ -295,6 +309,23 @@ describe.skipIf(!onDebianAsRoot)('E2E: security & network — the user-h slice',
     expect(fairUseAudit()).toEqual(['AbnormalAuthRate', 'AuthRateRecovered']);
   }, 120_000);
 
+  it('should_not_count_what_kobox_sends_for_the_member_as_theirs', async () => {
+    const auditSoFar = fairUseAudit().length;
+    sh('groupadd', ['-f', 'kobox-sync']); // what kobox install lays down
+    kobox(['apply-firewall']);
+    kobox(['set-fair-use-override', USER, '--egress-bps', '1000']);
+    await drainQueue();
+    await evaluateFairUse(); // counters start over with the new rules
+
+    sendTrafficAsSync();
+    await evaluateFairUse();
+    sendTrafficAsSync();
+    await evaluateFairUse();
+
+    expect(fairUseState()?.level).toBe('none');
+    expect(fairUseAudit().slice(auditSoFar)).not.toContain('UserThrottled');
+  }, 120_000);
+
   it('should_walk_the_graduated_ladder_on_sustained_egress', async () => {
     const alertsSoFar = ntfyReceived.length;
     const auditSoFar = fairUseAudit().length;
@@ -311,6 +342,12 @@ describe.skipIf(!onDebianAsRoot)('E2E: security & network — the user-h slice',
     await evaluateFairUse();
     expect(fairUseState()?.level).toBe('throttled');
     expect(liveShaping()).toContain(shapingClass());
+    // their own traffic is slowed, what KoBox sends for them is not
+    const before = shapedBytes();
+    sendTrafficAsSync();
+    expect(shapedBytes()).toBe(before);
+    sendTrafficAsMember();
+    expect(shapedBytes()).toBeGreaterThan(before);
 
     // within the limit again -> recovery lifts the throttle
     kobox(['set-fair-use-override', USER, '--egress-bps', 'clear']);

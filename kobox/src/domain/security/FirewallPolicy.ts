@@ -35,6 +35,9 @@ export interface FirewallPolicyProps {
   // the portal's own account, whose health page knocks on each control port;
   // absent while the portal is not installed
   readonly portalUid?: number;
+  // the group KoBox sends members' files under, whose traffic is not counted as
+  // theirs; absent while it does not exist
+  readonly syncGid?: number;
   // true when the kernel ipset kobox-bl exists: the render then includes the
   // blocklist drop (pgl successor); false keeps the ruleset loadable on
   // hosts without the ip_set module
@@ -60,6 +63,7 @@ export class FirewallPolicy {
     readonly users: readonly FirewallUser[],
     readonly blocklistSet: boolean,
     readonly portalUid: number | undefined,
+    readonly syncGid: number | undefined,
   ) {}
 
   // SSH and SFTP answer only declared addresses and the VPN, but only once
@@ -107,6 +111,7 @@ export class FirewallPolicy {
       sorted,
       props.blocklistSet,
       props.portalUid,
+      props.syncGid,
     );
   }
 }

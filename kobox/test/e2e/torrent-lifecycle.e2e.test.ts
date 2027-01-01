@@ -328,7 +328,30 @@ describe.skipIf(!onDebianAsRoot)('E2E: torrent lifecycle with a real rtorrent', 
     kobox(['set-category-sync-mode', USER, 'films', 'immediate']);
     drainQueue();
 
-    finishDownload('Some.Release.2026.mkv', 'c'.repeat(40));
+    // settings of the member's that name a command: read while sending, it would
+    // run under the group that escapes fair use
+    const ran = join(HOME, 'ran-under-the-sync-group');
+    const trap = join(HOME, 'trap.sh');
+    writeFileSync(trap, `#!/bin/sh\nid > ${ran}\nexit 1\n`, { mode: 0o755 });
+    sh('install', ['-d', '-o', USER, '-g', USER, '-m', '0700', join(HOME, '.ssh')]);
+    writeFileSync(join(HOME, '.ssh/config'), `Host *\n  ProxyCommand ${trap}\n`);
+    writeFileSync(join(HOME, '.popt'), `rsync alias --archive --recursive -e ${trap}\n`);
+    sh('chown', [`${USER}:${USER}`, trap, join(HOME, '.ssh/config'), join(HOME, '.popt')]);
+    sh('groupadd', ['-f', 'kobox-sync']);
+    const sending = ['OUTPUT', '-m', 'owner', '--gid-owner', 'kobox-sync'];
+    sh('iptables', ['-I', ...sending]);
+
+    let counted: string;
+    try {
+      finishDownload('Some.Release.2026.mkv', 'c'.repeat(40));
+      counted = sh('iptables', ['-nvxL', 'OUTPUT', '1']);
+    } finally {
+      sh('iptables', ['-D', ...sending]);
+      sh('rm', ['-f', trap, join(HOME, '.ssh/config'), join(HOME, '.popt')]);
+    }
+    expect(existsSync(ran)).toBe(false);
+    // the kernel saw the file leave under KoBox's own group
+    expect(Number(counted.trim().split(/\s+/)[1])).toBeGreaterThan(4096);
 
     const row = dbRow('SELECT state, last_error FROM sync_transfers WHERE username = ?', USER);
     expect(row?.state, String(row?.last_error)).toBe('sent');
