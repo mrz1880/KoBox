@@ -55,6 +55,8 @@ export interface SyncTransferRepository {
   listRecent(username: Username, limit: number): Promise<readonly SyncTransfer[]>;
   // every transfer of this member's that did not arrive, oldest first
   listFailed(username: Username): Promise<readonly SyncTransfer[]>;
+  // every member's transfers recorded as on their way, oldest first
+  listSending(): Promise<readonly SyncTransfer[]>;
   countByState(username: Username, state: TransferState): Promise<number>;
   // where each download KoBox sync already put on the member's machine came
   // from: the space context does not propose to delete what has no copy yet

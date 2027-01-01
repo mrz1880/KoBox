@@ -6,6 +6,7 @@ import { InfoHash } from '../../../../src/domain/torrent/InfoHash.js';
 import { Torrent } from '../../../../src/domain/torrent/Torrent.js';
 import { InMemoryTorrentRepository } from '../../../../src/infrastructure/persistence/InMemoryTorrentRepository.js';
 import { RequeueTransfer } from '../../../../src/application/sync/RequeueTransfer.js';
+import { ResumeInterruptedTransfers } from '../../../../src/application/sync/ResumeInterruptedTransfers.js';
 import { SendPendingTransfers } from '../../../../src/application/sync/SendPendingTransfers.js';
 import { immediatePassFor, SCHEDULED_PASS } from '../../../../src/domain/sync/SendPass.js';
 import { LocalPath } from '../../../../src/domain/sync/LocalPath.js';
@@ -19,6 +20,7 @@ import { RemotePort } from '../../../../src/domain/sync/RemotePort.js';
 import { SendHour } from '../../../../src/domain/sync/SendHour.js';
 import { SyncDestination } from '../../../../src/domain/sync/SyncDestination.js';
 import type { TransferMails } from '../../../../src/domain/sync/TransferMails.js';
+import { InMemoryJobQueue } from '../../../../src/infrastructure/persistence/InMemoryJobQueue.js';
 import { InMemoryMailOutbox } from '../../../../src/infrastructure/persistence/InMemoryMailOutbox.js';
 import { TransferBatchSize } from '../../../../src/domain/sync/TransferBatchSize.js';
 import type {
@@ -497,6 +499,69 @@ describe('RequeueTransfer', () => {
     const outcome = await (await requeueWith(SyncMode.immediate, transfers)).execute(alice, id);
 
     expect(outcome).toBe('straight-away');
+  });
+});
+
+// Stopping the worker kills the copy under way, which nobody took up again: the
+// file stayed "on its way" for good.
+describe('ResumeInterruptedTransfers', () => {
+  async function resumeWith(mode: SyncMode) {
+    const transfers = new InMemorySyncTransferRepository();
+    const queue = new InMemoryJobQueue();
+    const queued = async (name: string): Promise<SyncTransfer> => {
+      const transfer = await transfers.queue(
+        SyncTransfer.queue({
+          username: alice,
+          label: films,
+          source: LocalPath.parse(`/home/alice/rtorrent/complete/Films/${name}`),
+          queuedAt: NOW,
+        }),
+      );
+      if (transfer === undefined) {
+        throw new Error('the fixture failed to queue a transfer');
+      }
+      return transfer;
+    };
+    const resume = new ResumeInterruptedTransfers({
+      transfers,
+      requeue: new RequeueTransfer({ transfers, instances: await instancesWith(mode), clock: () => NOW }),
+      queue,
+    });
+    return { transfers, queue, queued, resume };
+  }
+
+  it('should_put_back_in_the_queue_what_was_on_its_way_and_send_it_now', async () => {
+    const { transfers, queue, queued, resume } = await resumeWith(SyncMode.immediate);
+    await transfers.save((await queued('Cut.Film.mkv')).start(NOW));
+    await transfers.save((await queued('Arrived.Film.mkv')).start(NOW).succeed(NOW));
+
+    expect(await resume.execute()).toBe(1);
+
+    expect((await transfers.listWaiting(alice)).map((transfer) => transfer.name)).toEqual(['Cut.Film.mkv']);
+    expect(await transfers.countByState(alice, 'sent')).toBe(1);
+    expect(queue.pending()).toEqual([
+      { type: 'send-pending-transfers', payload: { username: 'alice' } },
+    ]);
+  });
+
+  it('should_ask_for_one_pass_however_many_files_were_cut', async () => {
+    const { transfers, queue, queued, resume } = await resumeWith(SyncMode.immediate);
+    await transfers.save((await queued('Cut.Film.mkv')).start(NOW));
+    await transfers.save((await queued('Other.Film.mkv')).start(NOW));
+
+    expect(await resume.execute()).toBe(2);
+
+    expect(queue.pending()).toHaveLength(1);
+  });
+
+  it('should_leave_it_to_the_members_hour_in_a_folder_that_waits_for_it', async () => {
+    const { transfers, queue, queued, resume } = await resumeWith(SyncMode.scheduled);
+    await transfers.save((await queued('Cut.Film.mkv')).start(NOW));
+
+    await resume.execute();
+
+    expect(await transfers.countByState(alice, 'waiting')).toBe(1);
+    expect(queue.pending()).toEqual([]);
   });
 });
 

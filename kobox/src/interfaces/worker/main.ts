@@ -65,6 +65,12 @@ async function main(): Promise<void> {
     // filter table from the persisted file, but the nat masquerade lives
     // outside the ruleset (shared table) — reconverge it here.
     await c.queue.enqueue(parseJob('apply-firewall', {}));
+    // the service alone, never --once: a command of the admin's can drain the
+    // queue while the service is really sending
+    const resumed = await c.syncUseCases.resumeInterrupted.execute();
+    if (resumed > 0) {
+      c.logger.warn({ resumed }, 'transfers cut by the last stop put back in the queue');
+    }
     const pause = () => sleep(1000);
     await Promise.all([
       runBoxLane(c, () => signal.stopping, pause),

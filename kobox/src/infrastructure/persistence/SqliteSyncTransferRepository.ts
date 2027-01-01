@@ -108,6 +108,16 @@ export class SqliteSyncTransferRepository implements SyncTransferRepository {
     return Promise.resolve(rows.map(toDomain));
   }
 
+  listSending(): Promise<readonly SyncTransfer[]> {
+    const rows = this.db.orm
+      .select()
+      .from(syncTransfers)
+      .where(eq(syncTransfers.state, 'sending'))
+      .orderBy(syncTransfers.id)
+      .all();
+    return Promise.resolve(rows.map(toDomain));
+  }
+
   countByState(username: Username, state: TransferState): Promise<number> {
     const rows = this.db.orm
       .select({ id: syncTransfers.id })

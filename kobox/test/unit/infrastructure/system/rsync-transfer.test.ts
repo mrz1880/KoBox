@@ -253,6 +253,60 @@ describe('RsyncOverSshTransfer', () => {
     expect(outcome.failure).toEqual(TransferFailure.explained('dropped'));
   });
 
+  // seen on 2027-01-01: a NAS whose account has no home says so first, every
+  // time, and that line was recorded instead of why the file did not arrive
+  it('should_report_the_error_and_not_what_the_machine_says_at_every_sign_in', async () => {
+    const runner = new ScriptedRunner();
+    runner.onCommand('runuser', {
+      exitCode: 11,
+      stderr: [
+        "Warning: Permanently added '[nas.example.org]:2222' (ED25519) to the list of known hosts.",
+        '** WARNING: connection is not using a post-quantum key exchange algorithm.',
+        'Could not chdir to home directory /var/services/homes/seedbox: No such file or directory',
+        'rsync: [receiver] write failed on "/volume1/torrents/Films/x": Input/output error (5)',
+        'rsync error: error in file IO (code 11) at receiver.c(381)',
+      ].join('\n'),
+    });
+
+    expect((await transfer(runner)).failure).toEqual(
+      TransferFailure.reported(
+        'rsync: [receiver] write failed on "/volume1/torrents/Films/x": Input/output error (5)',
+      ),
+    );
+  });
+
+  it('should_give_the_exit_code_when_the_machine_said_nothing_else', async () => {
+    const runner = new ScriptedRunner();
+    runner.onCommand('runuser', {
+      exitCode: 12,
+      stderr: 'Could not chdir to home directory /var/services/homes/seedbox: No such file or directory\n',
+    });
+
+    expect((await transfer(runner)).failure).toEqual(TransferFailure.stopped(12));
+  });
+
+  it('should_call_a_machine_that_went_silent_part_way_a_dropped_connection', async () => {
+    const runner = new ScriptedRunner();
+    runner.onCommand('runuser', {
+      exitCode: 30,
+      stderr: '[sender] io timeout after 120 seconds -- exiting\nrsync error: timeout in data send/receive (code 30) at io.c(201)',
+    });
+
+    expect((await transfer(runner)).failure).toEqual(TransferFailure.explained('dropped'));
+  });
+
+  // the worker stopping: the transfer stays on its way, and the next start takes
+  // it up again. Recorded as failed, it would wait for the member instead.
+  it.each(['rsync', 'runuser'])('should_record_no_failure_when_%s_was_told_to_stop', async (command) => {
+    const runner = new ScriptedRunner();
+    runner.onCommand(command, {
+      exitCode: 20,
+      stderr: 'rsync error: received SIGINT, SIGTERM, or SIGHUP (code 20) at rsync.c(713)',
+    });
+
+    await expect(transfer(runner)).rejects.toThrow('the transfer was told to stop');
+  });
+
   it('should_not_copy_at_all_when_the_remote_folder_could_not_be_made', async () => {
     // copying into a folder that does not exist scatters files at the root of
     // the member's NAS, which is worse than not copying

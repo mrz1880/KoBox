@@ -1084,6 +1084,7 @@ export function buildContainer(name: string): Container {
   });
   const syncDestinationRepo = new SqliteSyncDestinationRepository(db);
   const syncUseCases = buildSyncUseCases({
+    queue,
     users: repo,
     credentials,
     instances: new SqliteTorrentInstanceRepository(db),
