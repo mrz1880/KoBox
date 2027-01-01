@@ -18,6 +18,7 @@ import { CheckSyncDestination } from '../application/sync/CheckSyncDestination.j
 import { QueueFinishedDownload } from '../application/sync/QueueFinishedDownload.js';
 import { QueueFolderBacklog } from '../application/sync/QueueFolderBacklog.js';
 import { RequeueTransfer } from '../application/sync/RequeueTransfer.js';
+import { ResumeInterruptedTransfers } from '../application/sync/ResumeInterruptedTransfers.js';
 import { SendPendingTransfers } from '../application/sync/SendPendingTransfers.js';
 import type {
   FileTransferPort,
@@ -613,6 +614,7 @@ export function buildTorrentUseCases(deps: TorrentUseCaseDeps): TorrentUseCases 
 }
 
 export interface SyncUseCaseDeps {
+  readonly queue: Pick<JobQueuePort, 'enqueue'>;
   readonly users: UserRepository;
   // where each member's choice of language is kept, for the transfer mails
   readonly credentials: Pick<PortalCredentialsPort, 'find'>;
@@ -639,9 +641,15 @@ export interface SyncUseCases {
   readonly queueBacklog: QueueFolderBacklog;
   readonly sendPending: SendPendingTransfers;
   readonly requeue: RequeueTransfer;
+  readonly resumeInterrupted: ResumeInterruptedTransfers;
 }
 
 export function buildSyncUseCases(deps: SyncUseCaseDeps): SyncUseCases {
+  const requeue = new RequeueTransfer({
+    transfers: deps.transfers,
+    instances: deps.instances,
+    clock: deps.clock,
+  });
   const queueFinished = new QueueFinishedDownload({
     instances: deps.instances,
     transfers: deps.transfers,
@@ -675,10 +683,11 @@ export function buildSyncUseCases(deps: SyncUseCaseDeps): SyncUseCases {
       clock: deps.clock,
       wallClock: deps.wallClock,
     }),
-    requeue: new RequeueTransfer({
+    requeue,
+    resumeInterrupted: new ResumeInterruptedTransfers({
       transfers: deps.transfers,
-      instances: deps.instances,
-      clock: deps.clock,
+      requeue,
+      queue: deps.queue,
     }),
   };
 }

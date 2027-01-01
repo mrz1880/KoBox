@@ -12,6 +12,33 @@ import { KNOWN_HOSTS_DIR, KnownHosts, presentsAnotherIdentity } from './KnownHos
 // hangs forever would hold the pass open behind it.
 const TRANSFER_TIMEOUT_MS = 6 * 60 * 60 * 1000;
 
+// rsync's exit status when a signal ended it: the worker is stopping, and
+// systemd stops everything it started
+const RSYNC_TOLD_TO_STOP = 20;
+
+// Nothing failed: thrown, it leaves the transfer on its way and ends the pass,
+// and the next start takes it up again.
+function assertNotToldToStop(result: CommandResult): void {
+  if (result.exitCode === RSYNC_TOLD_TO_STOP) {
+    throw new Error('the transfer was told to stop');
+  }
+}
+
+// What ssh and the member's machine say at every sign-in, whatever happens
+// next: never why a file did not arrive.
+const SIGN_IN_CHATTER = [
+  'Warning: Permanently added ',
+  '** ',
+  'Could not chdir to home directory ',
+] as const;
+
+function firstErrorIn(stderr: string): string | undefined {
+  return stderr
+    .split('\n')
+    .map((line) => line.trim())
+    .find((line) => line !== '' && !SIGN_IN_CHATTER.some((said) => line.startsWith(said)));
+}
+
 // Turning rsync's and ssh's diagnostics into a failure a member can act on.
 function explain(stderr: string, exitCode: number): TransferFailure {
   const text = stderr.toLowerCase();
@@ -24,14 +51,19 @@ function explain(stderr: string, exitCode: number): TransferFailure {
   if (text.includes('no space left')) {
     return TransferFailure.explained('no-room');
   }
-  if (text.includes('connection unexpectedly closed') || text.includes('connection reset')) {
+  if (
+    text.includes('connection unexpectedly closed') ||
+    text.includes('connection reset') ||
+    // the line went silent for longer than --timeout
+    text.includes('io timeout after')
+  ) {
     return TransferFailure.explained('dropped');
   }
   if (text.includes('connection refused') || text.includes('timed out')) {
     return TransferFailure.explained('no-answer');
   }
-  const firstLine = stderr.trim().split('\n')[0] ?? '';
-  return firstLine === '' ? TransferFailure.stopped(exitCode) : TransferFailure.reported(firstLine);
+  const error = firstErrorIn(stderr);
+  return error === undefined ? TransferFailure.stopped(exitCode) : TransferFailure.reported(error);
 }
 
 // The member's own account, under the group that keeps KoBox's sending out of
@@ -110,6 +142,7 @@ export class RsyncOverSshTransfer implements FileTransferPort {
     } finally {
       rmSync(tree, { recursive: true, force: true });
     }
+    assertNotToldToStop(made);
     if (made.exitCode !== 0) {
       return { ok: false, failure: explain(made.stderr, made.exitCode) };
     }
@@ -141,6 +174,7 @@ export class RsyncOverSshTransfer implements FileTransferPort {
         timeoutMs: TRANSFER_TIMEOUT_MS,
       }),
     );
+    assertNotToldToStop(result);
     return result.exitCode === 0
       ? { ok: true }
       : { ok: false, failure: explain(result.stderr, result.exitCode) };

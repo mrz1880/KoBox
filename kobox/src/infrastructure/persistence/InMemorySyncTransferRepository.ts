@@ -69,6 +69,10 @@ export class InMemorySyncTransferRepository implements SyncTransferRepository {
     );
   }
 
+  listSending(): Promise<readonly SyncTransfer[]> {
+    return Promise.resolve(this.ordered().filter((row) => row.state === 'sending'));
+  }
+
   countByState(username: Username, state: TransferState): Promise<number> {
     return Promise.resolve(
       this.ordered().filter(

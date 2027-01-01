@@ -498,6 +498,7 @@ beforeEach(() => {
   const diagnosticsRepo = new InMemoryDiagnosticsRepository();
   const syncDestinations = new InMemorySyncDestinationRepository();
   const syncUseCases = buildSyncUseCases({
+    queue,
     users: repo,
     credentials,
     instances,

@@ -1,4 +1,4 @@
-import { execFileSync, type ExecFileSyncOptions } from 'node:child_process';
+import { execFileSync, spawn, type ExecFileSyncOptions } from 'node:child_process';
 import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -361,6 +361,29 @@ describe.skipIf(!onDebianAsRoot)('E2E: torrent lifecycle with a real rtorrent', 
     expect(existsSync(landed)).toBe(true);
     expect(readFileSync(landed, 'utf8')).toHaveLength(4096);
   }, 120_000);
+
+  // Seen on 2027-01-01: an upgrade restarted the worker during a transfer, and the
+  // file stayed on its way for good
+  it('should_take_up_again_at_start_a_transfer_the_worker_was_stopped_in', async () => {
+    const landed = '/home/e2esynctarget/incoming/films/Some.Release.2026.mkv';
+    rmSync(landed);
+    const db = new Database(dbPath);
+    db.prepare("UPDATE sync_transfers SET state = 'sending' WHERE username = ?").run(USER);
+    db.close();
+
+    const worker = spawn('node', [WORKER], { env, stdio: 'ignore' });
+    try {
+      await eventually(() => {
+        expect(dbRow('SELECT state FROM sync_transfers WHERE username = ?', USER)?.state).toBe('sent');
+        return Promise.resolve();
+      }, 40_000);
+    } finally {
+      const stopped = new Promise((resolve) => worker.once('exit', resolve));
+      worker.kill('SIGTERM');
+      await stopped;
+    }
+    expect(readFileSync(landed, 'utf8')).toHaveLength(4096);
+  }, 90_000);
 
   // Seen on 2026-11-05: a member who never ran the check had every transfer
   // refused for five days, the machine having no recorded identity. A second

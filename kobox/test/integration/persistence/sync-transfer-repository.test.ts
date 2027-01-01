@@ -57,6 +57,19 @@ describe('SqliteSyncTransferRepository', () => {
     ]);
   });
 
+  it('should_list_what_is_on_its_way_for_every_member_oldest_first', async () => {
+    const bobs = await queued(bob, '/home/bob/rtorrent/complete/Films/Example Film');
+    await repo.save(bobs.start(AT));
+    await queued(alice, '/home/alice/rtorrent/complete/Films/Example Clip');
+    const hers = await queued(alice, '/home/alice/rtorrent/complete/Films/Example Show');
+    await repo.save(hers.start(AT));
+
+    expect((await repo.listSending()).map((transfer) => transfer.name)).toEqual([
+      'Example Film',
+      'Example Show',
+    ]);
+  });
+
   // a queue that serves the newest first starves what waited since last night
   it('should_list_only_what_waits_and_only_theirs_oldest_first', async () => {
     await queued(alice, '/home/alice/rtorrent/complete/Films/Example Show');
