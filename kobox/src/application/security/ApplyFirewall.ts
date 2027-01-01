@@ -64,6 +64,7 @@ export class ApplyFirewall {
     // iptables-restore naming a missing ipset would refuse the whole ruleset
     const blocklistSet = await ipset.ensureBlocklistSet();
     const portalUid = await identity.portalUid();
+    const syncGid = await identity.syncGid();
     const policy = FirewallPolicy.create({
       sshPort: settings.sshPort,
       portalPort: settings.portalPort,
@@ -71,6 +72,7 @@ export class ApplyFirewall {
       users: firewallUsers,
       blocklistSet,
       ...(portalUid !== undefined && { portalUid }),
+      ...(syncGid !== undefined && { syncGid }),
     });
     const outcome = await firewall.apply(renderFirewallRules(policy));
     // re-ensured every run (a Docker restart can rebuild the shared nat table,

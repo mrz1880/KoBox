@@ -57,6 +57,8 @@ export interface UserIdentityPort {
   idsOf(username: Username): Promise<AccountIds | undefined>;
   // the service account the portal runs under; undefined while not installed
   portalUid(): Promise<number | undefined>;
+  // the group KoBox sends members' files under; undefined while not created
+  syncGid(): Promise<number | undefined>;
 }
 
 // undefined = NXDOMAIN / no A record. Resolution failures are soft: a

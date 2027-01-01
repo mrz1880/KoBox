@@ -1,6 +1,7 @@
 import { rtorrentBuildAt } from '../../domain/torrent/RtorrentBuild.js';
 import {
   MEMBERS_GROUP,
+  SYNC_GROUP,
   PHP_FPM,
   RUTORRENT_DIR,
   WEB_SERVER_USER,
@@ -272,6 +273,8 @@ class KoboxCoreInstaller implements ComponentInstaller {
     await host.ensureServiceAccount(PORTAL_GROUP);
     // before any member exists: what belongs to all of them is chowned to it
     await host.ensureGroup(MEMBERS_GROUP);
+    // before the firewall is applied, whose rules name it
+    await host.ensureGroup(SYNC_GROUP);
     await host.ensureDir('/etc/kobox', '0755');
     // the DB is shared: the root worker writes, the portal (kobox-portal group)
     // reads and writes sessions/credentials. 2770 + setgid keeps new WAL/-shm

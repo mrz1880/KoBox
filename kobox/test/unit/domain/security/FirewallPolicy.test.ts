@@ -321,6 +321,23 @@ describe('renderFirewallRules', () => {
     );
   });
 
+  it('should_leave_what_kobox_sends_for_a_member_out_of_their_own_traffic', () => {
+    const lines = renderFirewallRules(
+      FirewallPolicy.create({ ...settings, users, syncGid: 1700 }),
+    ).content.split('\n');
+
+    // in this order: what returns first is not counted
+    expect(lines.filter((line) => line.startsWith('-A kobox-meter-out '))).toEqual([
+      '-A kobox-meter-out -m owner --gid-owner 1700 -j RETURN',
+      '-A kobox-meter-out -m owner --uid-owner 1001 -m comment --comment "kobox:egress:alice" -j RETURN',
+      '-A kobox-meter-out -m owner --uid-owner 1002 -m comment --comment "kobox:egress:bob" -j RETURN',
+    ]);
+  });
+
+  it('should_name_no_sync_group_while_it_does_not_exist', () => {
+    expect(renderFirewallRules(policyWith(users)).content).not.toContain('--gid-owner');
+  });
+
   it('should_open_nfs_and_samba_to_the_vpn_tunnels_and_never_to_the_internet', () => {
     const lines = renderFirewallRules(policyWith(users)).content.split('\n');
     const nfs = [

@@ -2,6 +2,7 @@ import type { Bandwidth } from '../../domain/security/Bandwidth.js';
 import type { ShapingPort } from '../../domain/security/ports.js';
 import type { Username } from '../../domain/user/Username.js';
 import { runOrThrow, type CommandRunner } from './CommandRunner.js';
+import { readSyncGid } from './syncGroup.js';
 
 const TC_TIMEOUT_MS = 10_000;
 
@@ -40,6 +41,7 @@ export class TcShapingAdapter implements ShapingPort {
       'filter', 'replace', 'dev', this.wanIf, 'parent', '1:', 'protocol', 'ip',
       'prio', '1', 'handle', `0x${minor}`, 'fw', 'flowid', `1:${minor}`,
     ]);
+    await this.letSyncPast();
     if (!(await this.markRuleExists(uid))) {
       await runOrThrow(this.runner, {
         command: 'iptables',
@@ -87,6 +89,29 @@ export class TcShapingAdapter implements ShapingPort {
     if (!result.stdout.includes('htb 1:')) {
       // add, never replace: replace would drop every other user's class
       await this.tc(['qdisc', 'add', 'dev', this.wanIf, 'root', 'handle', '1:', 'htb']);
+    }
+  }
+
+  // What KoBox sends for a member is not theirs to slow down for. Inserted
+  // first, ahead of every member's mark, and left there: it only ever spares
+  // KoBox's own sending.
+  private async letSyncPast(): Promise<void> {
+    const gid = await readSyncGid(this.runner);
+    if (gid === undefined) {
+      return;
+    }
+    const rule = ['OUTPUT', '-m', 'owner', '--gid-owner', String(gid), '-j', 'RETURN'];
+    const found = await this.runner.run({
+      command: 'iptables',
+      args: ['-t', 'mangle', '-C', ...rule],
+      timeoutMs: TC_TIMEOUT_MS,
+    });
+    if (found.exitCode !== 0) {
+      await runOrThrow(this.runner, {
+        command: 'iptables',
+        args: ['-t', 'mangle', '-I', ...rule],
+        timeoutMs: TC_TIMEOUT_MS,
+      });
     }
   }
 

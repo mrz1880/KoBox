@@ -58,7 +58,7 @@ function controlPortRules({ users, portalUid }: FirewallPolicy): readonly string
 }
 
 export function renderFirewallRules(policy: FirewallPolicy): RenderedFile {
-  const { users, vpn } = policy;
+  const { users, vpn, syncGid } = policy;
   const subnets = [vpn.tunGwSubnet, vpn.tunSubnet, vpn.tapSubnet];
   const nfsSubnets = VPN_VARIANTS.filter(bindsClientAddress).map((variant) => subnetOf(variant, vpn));
 
@@ -138,6 +138,11 @@ export function renderFirewallRules(policy: FirewallPolicy): RenderedFile {
       (user) =>
         `-A kobox-meter-in -p tcp --dport ${String(user.rtorrentPort)} -m comment --comment "kobox:ingress:${user.username.value}" -j RETURN`,
     ),
+    // KoBox sending a member's downloads home is not their seeding: counted as
+    // theirs, it got them throttled, and the sending with them
+    ...(syncGid === undefined
+      ? []
+      : [`-A kobox-meter-out -m owner --gid-owner ${String(syncGid)} -j RETURN`]),
     ...users.map(
       (user) =>
         `-A kobox-meter-out -m owner --uid-owner ${String(user.uid)} -m comment --comment "kobox:egress:${user.username.value}" -j RETURN`,

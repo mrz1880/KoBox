@@ -20,6 +20,13 @@ export class FakeUserIdentity implements UserIdentityPort {
     return Promise.resolve(this.portalAccountUid);
   }
 
+  // unset until a test creates the group
+  syncGroupGid: number | undefined;
+
+  syncGid(): Promise<number | undefined> {
+    return Promise.resolve(this.syncGroupGid);
+  }
+
   uidOf(username: Username): Promise<number | undefined> {
     return Promise.resolve(this.uids.get(username.value));
   }

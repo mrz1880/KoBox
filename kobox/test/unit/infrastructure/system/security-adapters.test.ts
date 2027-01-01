@@ -433,6 +433,7 @@ describe('TcShapingAdapter', () => {
       'tc qdisc add dev eth0 root handle 1: htb',
       'tc class replace dev eth0 parent 1: classid 1:3e9 htb rate 5000kbit',
       'tc filter replace dev eth0 parent 1: protocol ip prio 1 handle 0x3e9 fw flowid 1:3e9',
+      'getent group kobox-sync',
       'iptables -t mangle -C OUTPUT -m owner --uid-owner 1001 -j MARK --set-mark 1001',
       'iptables -t mangle -A OUTPUT -m owner --uid-owner 1001 -j MARK --set-mark 1001',
     ]);
@@ -451,6 +452,30 @@ describe('TcShapingAdapter', () => {
     expect(lines.filter((line) => line.startsWith('iptables -t mangle -A'))).toEqual([]);
     // rate updates still go through (replace semantics)
     expect(lines).toContain('tc class replace dev eth0 parent 1: classid 1:3e9 htb rate 5000kbit');
+  });
+
+  it('should_let_what_kobox_sends_for_the_member_past_the_throttle', async () => {
+    const runner = new PrefixRunner();
+    runner.on('getent group kobox-sync', { stdout: 'kobox-sync:x:1700:\n' });
+    runner.on('iptables -t mangle -C', { exitCode: 1 });
+    const shaper = new TcShapingAdapter(runner, 'eth0');
+
+    await shaper.throttle(alice, 1001, Bandwidth.mbit(5));
+
+    // -I puts it ahead of every member's mark, one left by an older release included
+    expect(runner.commandLines()).toContain(
+      'iptables -t mangle -I OUTPUT -m owner --gid-owner 1700 -j RETURN',
+    );
+  });
+
+  it('should_let_it_past_only_once', async () => {
+    const runner = new PrefixRunner();
+    runner.on('getent group kobox-sync', { stdout: 'kobox-sync:x:1700:\n' });
+    const shaper = new TcShapingAdapter(runner, 'eth0');
+
+    await shaper.throttle(alice, 1001, Bandwidth.mbit(5));
+
+    expect(runner.commandLines().filter((line) => line.includes('mangle -I'))).toEqual([]);
   });
 
   it('should_tear_down_filter_class_and_mark_on_unthrottle', async () => {
@@ -547,6 +572,21 @@ describe('GetentUserIdentityAdapter', () => {
 
     expect(await identity.uidOf(Username.parse('ghost'))).toBeUndefined();
     expect(await identity.idsOf(Username.parse('ghost'))).toBeUndefined();
+  });
+
+  it('should_read_the_gid_of_the_group_kobox_sends_files_under', async () => {
+    const identityRunner = new RecordingRunner();
+    identityRunner.on('getent', { stdout: 'kobox-sync:x:1700:\n' });
+
+    expect(await new GetentUserIdentityAdapter(identityRunner).syncGid()).toBe(1700);
+    expect(identityRunner.calls[0]?.args).toEqual(['group', 'kobox-sync']);
+  });
+
+  it('should_know_no_sync_gid_while_the_group_does_not_exist', async () => {
+    const identityRunner = new RecordingRunner();
+    identityRunner.on('getent', { exitCode: 2 });
+
+    expect(await new GetentUserIdentityAdapter(identityRunner).syncGid()).toBeUndefined();
   });
 
   it('should_read_the_uid_and_the_gid_together', async () => {

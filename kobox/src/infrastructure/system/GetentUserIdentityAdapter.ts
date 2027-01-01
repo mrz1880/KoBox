@@ -2,6 +2,7 @@ import { PORTAL_ACCOUNT } from '../../domain/security/vpn.js';
 import type { AccountIds, UserIdentityPort } from '../../domain/security/ports.js';
 import type { Username } from '../../domain/user/Username.js';
 import type { CommandRunner } from './CommandRunner.js';
+import { readSyncGid } from './syncGroup.js';
 
 export class GetentUserIdentityAdapter implements UserIdentityPort {
   constructor(private readonly runner: CommandRunner) {}
@@ -16,6 +17,10 @@ export class GetentUserIdentityAdapter implements UserIdentityPort {
 
   async portalUid(): Promise<number | undefined> {
     return (await this.idsOfAccount(PORTAL_ACCOUNT))?.uid;
+  }
+
+  syncGid(): Promise<number | undefined> {
+    return readSyncGid(this.runner);
   }
 
   private async idsOfAccount(account: string): Promise<AccountIds | undefined> {

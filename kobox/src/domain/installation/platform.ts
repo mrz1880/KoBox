@@ -42,3 +42,8 @@ export const RUTORRENT_DIR = '/var/www/rutorrent';
 // Every member's system account is in this group: what all members, and only
 // them, may reach.
 export const MEMBERS_GROUP = 'kobox-users';
+
+// What KoBox sends to a member's own machine runs as the member, under this
+// group: the one thing that tells it from their own traffic, which fair use
+// counts and throttles. No member may ever be in it, or run a command under it.
+export const SYNC_GROUP = 'kobox-sync';
