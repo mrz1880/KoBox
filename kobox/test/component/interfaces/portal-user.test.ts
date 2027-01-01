@@ -69,7 +69,7 @@ describe('role-routed home', () => {
   it('should_tell_a_user_plainly_when_their_client_is_down', async () => {
     await world.fairUse.saveState(
       Username.parse('alice'),
-      { level: 'none', healthState: 'unhealthy' },
+      { level: 'none', signInState: 'normal', healthState: 'unhealthy' },
       NOW,
     );
 

@@ -713,11 +713,11 @@ describe('SqliteFairUseRepository', () => {
     const repo = new SqliteFairUseRepository(db);
     const alice = Username.parse('alice');
 
-    expect(await repo.getState(alice)).toEqual({ level: 'none', healthState: 'healthy' });
+    expect(await repo.getState(alice)).toEqual({ level: 'none', signInState: 'normal', healthState: 'healthy' });
 
-    await repo.saveState(alice, { level: 'alerted', healthState: 'healthy' }, '2026-07-24 10:00:00');
-    await repo.saveState(alice, { level: 'throttled', healthState: 'unhealthy' }, '2026-07-24 10:05:00');
-    expect(await repo.getState(alice)).toEqual({ level: 'throttled', healthState: 'unhealthy' });
+    await repo.saveState(alice, { level: 'alerted', signInState: 'normal', healthState: 'healthy' }, '2026-07-24 10:00:00');
+    await repo.saveState(alice, { level: 'throttled', signInState: 'flooding', healthState: 'unhealthy' }, '2026-07-24 10:05:00');
+    expect(await repo.getState(alice)).toEqual({ level: 'throttled', signInState: 'flooding', healthState: 'unhealthy' });
   });
 
   it('should_append_an_immutable_audit_trail', async () => {

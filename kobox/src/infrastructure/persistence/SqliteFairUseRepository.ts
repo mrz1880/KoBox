@@ -21,7 +21,9 @@ export class SqliteFairUseRepository implements FairUseRepository {
       .where(eq(fairUseState.username, username.value))
       .get();
     return Promise.resolve(
-      row ? { level: row.level, healthState: row.healthState } : { level: 'none', healthState: 'healthy' },
+      row
+        ? { level: row.level, signInState: row.signInState, healthState: row.healthState }
+        : { level: 'none', signInState: 'normal', healthState: 'healthy' },
     );
   }
 
@@ -31,12 +33,18 @@ export class SqliteFairUseRepository implements FairUseRepository {
       .values({
         username: username.value,
         level: state.level,
+        signInState: state.signInState,
         healthState: state.healthState,
         updatedAt: now,
       })
       .onConflictDoUpdate({
         target: fairUseState.username,
-        set: { level: state.level, healthState: state.healthState, updatedAt: now },
+        set: {
+          level: state.level,
+          signInState: state.signInState,
+          healthState: state.healthState,
+          updatedAt: now,
+        },
       })
       .run();
     return Promise.resolve();

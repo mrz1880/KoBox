@@ -794,6 +794,7 @@ program
         username: user.username.value,
         status: user.status.value,
         level: state.level,
+        signIns: state.signInState,
         health: state.healthState,
         egressBytes: counters.get(user.username.value)?.egressBytes ?? 0,
         ingressBytes: counters.get(user.username.value)?.ingressBytes ?? 0,

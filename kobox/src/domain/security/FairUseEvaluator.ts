@@ -4,7 +4,7 @@ import type { Username } from '../user/Username.js';
 import type { ResourceBudget } from './FairUsePolicy.js';
 import type { ConnectionRate, EgressRate } from './Rates.js';
 import type { SecurityEvent } from './events.js';
-import type { FairUseLevel, UserHealthState } from './ports.js';
+import type { FairUseLevel, SignInState, UserHealthState } from './ports.js';
 
 // The automated ladder ends at throttle — suspension stays a human act
 // (locked decision 2026-07-23) and is not expressible here.
@@ -18,6 +18,7 @@ export interface EvaluationInput {
   readonly authRate: ConnectionRate;
   readonly budget: ResourceBudget;
   readonly level: FairUseLevel;
+  readonly signInState: SignInState;
   readonly healthState: UserHealthState;
   readonly service: ServiceCondition;
 }
@@ -34,16 +35,19 @@ export interface ServiceCondition {
 
 export interface EvaluationDecision {
   readonly nextLevel: FairUseLevel;
+  readonly nextSignInState: SignInState;
   readonly nextHealthState: UserHealthState;
   readonly events: readonly SecurityEvent[];
   readonly actions: readonly FairUseAction[];
 }
 
-// Pure decision table for the frozen graduated response:
+// Pure decision table for the graduated response to egress:
 //   none --breach--> alerted (notify only)
 //   alerted --still breaching--> throttled (auto-throttle, notify)
 //   throttled --still breaching--> throttled (hold, silent)
 //   any --breach gone--> none (unthrottle if needed, notify recovery)
+// A sign-in flood is reported once and stays off that ladder: slowing a member
+// down stops no stolen key, and a script sending many files trips it too.
 export const FairUseEvaluator = {
   evaluate(input: EvaluationInput): EvaluationDecision {
     const { username, budget } = input;
@@ -51,30 +55,18 @@ export const FairUseEvaluator = {
     const actions: FairUseAction[] = [];
 
     const egress = input.egress;
-    const egressBreach = egress !== undefined && budget.isEgressBreach(egress);
-    const authBreach = budget.isAuthBreach(input.authRate);
-    const breach = egressBreach || authBreach;
+    const breach = egress !== undefined && budget.isEgressBreach(egress);
 
     let nextLevel: FairUseLevel = input.level;
     if (breach && input.level === 'none') {
       nextLevel = 'alerted';
-      if (egressBreach) {
-        events.push({
-          type: 'FairUseBreached',
-          username: username.value,
-          metric: 'egress',
-          observedBps: egress.bitsPerSecond,
-          limitBps: budget.sustainedEgress.bps,
-        });
-      }
-      if (authBreach) {
-        events.push({
-          type: 'AbnormalAuthRate',
-          username: username.value,
-          perHour: input.authRate.value,
-          limitPerHour: budget.maxAuthPerHour,
-        });
-      }
+      events.push({
+        type: 'FairUseBreached',
+        username: username.value,
+        metric: 'egress',
+        observedBps: egress.bitsPerSecond,
+        limitBps: budget.sustainedEgress.bps,
+      });
     } else if (breach && input.level === 'alerted') {
       nextLevel = 'throttled';
       actions.push('throttle');
@@ -82,6 +74,8 @@ export const FairUseEvaluator = {
         type: 'UserThrottled',
         username: username.value,
         rateBps: budget.throttleTo.bps,
+        observedBps: egress.bitsPerSecond,
+        limitBps: budget.sustainedEgress.bps,
       });
     } else if (breach && input.level === 'throttled') {
       // hold silently but RE-ASSERT through the idempotent shaper: tc state
@@ -93,6 +87,20 @@ export const FairUseEvaluator = {
         actions.push('unthrottle');
       }
       events.push({ type: 'FairUseRecovered', username: username.value });
+    }
+
+    const nextSignInState: SignInState = budget.isAuthBreach(input.authRate) ? 'flooding' : 'normal';
+    if (nextSignInState !== input.signInState) {
+      events.push(
+        nextSignInState === 'flooding'
+          ? {
+              type: 'AbnormalAuthRate',
+              username: username.value,
+              perHour: input.authRate.value,
+              limitPerHour: budget.maxAuthPerHour,
+            }
+          : { type: 'AuthRateRecovered', username: username.value },
+      );
     }
 
     const { service } = input;
@@ -109,7 +117,7 @@ export const FairUseEvaluator = {
       });
     }
 
-    return { nextLevel, nextHealthState, events, actions };
+    return { nextLevel, nextSignInState, nextHealthState, events, actions };
   },
 };
 

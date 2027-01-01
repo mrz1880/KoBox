@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { EvaluateFairUse } from '../../../../src/application/security/EvaluateFairUse.js';
+import { EvaluateFairUse, type FairUseReport } from '../../../../src/application/security/EvaluateFairUse.js';
 import { Bandwidth } from '../../../../src/domain/security/Bandwidth.js';
 import { FairUsePolicy } from '../../../../src/domain/security/FairUsePolicy.js';
 import type { SecurityEvent } from '../../../../src/domain/security/events.js';
@@ -47,6 +47,7 @@ let notifications: RecordingSecurityNotifications;
 let useCase: EvaluateFairUse;
 
 beforeEach(async () => {
+  egressSoFar = 0;
   users = new InMemoryUserRepository();
   fairUse = new InMemoryFairUseRepository();
   meter = new FakeUsageMeter();
@@ -74,6 +75,14 @@ beforeEach(async () => {
   identity.setUid('alice', 1001);
 });
 
+// 80 Mbit/s since the previous pass, five minutes ago, over the 50 allowed
+let egressSoFar = 0;
+async function sustainEgressUntil(now: string): Promise<FairUseReport> {
+  egressSoFar += 3_000_000_000;
+  meter.setCounter('alice', egressSoFar, 0);
+  return useCase.execute({ now });
+}
+
 describe('EvaluateFairUse — the user-h scenario end-to-end', () => {
   it('should_take_a_baseline_on_the_first_run_without_judging_egress', async () => {
     meter.setCounter('alice', 10_000_000_000, 0);
@@ -85,38 +94,56 @@ describe('EvaluateFairUse — the user-h scenario end-to-end', () => {
     expect((await fairUse.lastSample(alice))?.egressBytes).toBe(10_000_000_000);
   });
 
-  it('should_walk_the_full_ladder_alert_throttle_hold_recover_on_an_auth_flood', async () => {
-    authLog.setCount('alice', 82); // the user-h vector
+  it('should_walk_the_full_ladder_alert_throttle_hold_recover_on_sustained_egress', async () => {
+    await sustainEgressUntil('2026-07-24 10:00:00'); // baseline
 
     // run 1: alert
-    await useCase.execute({ now: '2026-07-24 10:00:00' });
+    await sustainEgressUntil('2026-07-24 10:05:00');
     expect((await fairUse.getState(alice)).level).toBe('alerted');
-    expect(notifications.published.at(-1)?.type).toBe('AbnormalAuthRate');
+    expect(notifications.published.at(-1)?.type).toBe('FairUseBreached');
     expect(shaping.throttled.size).toBe(0); // never act on the first strike
 
-    // run 2: still flooding -> auto-throttle at the budget rate
-    await useCase.execute({ now: '2026-07-24 10:05:00' });
+    // run 2: still above the limit -> auto-throttle at the budget rate
+    await sustainEgressUntil('2026-07-24 10:10:00');
     expect((await fairUse.getState(alice)).level).toBe('throttled');
     expect(shaping.throttled.get(1001)?.rate.bps).toBe(5_000_000);
     expect(notifications.published.at(-1)?.type).toBe('UserThrottled');
 
     // run 3: unchanged -> hold silently
     const before = notifications.published.length;
-    await useCase.execute({ now: '2026-07-24 10:10:00' });
+    await sustainEgressUntil('2026-07-24 10:15:00');
     expect(notifications.published).toHaveLength(before);
 
     // run 4: calm again -> unthrottle + recovery notice
-    authLog.setCount('alice', 2);
-    await useCase.execute({ now: '2026-07-24 10:15:00' });
+    await useCase.execute({ now: '2026-07-24 10:20:00' });
     expect((await fairUse.getState(alice)).level).toBe('none');
     expect(shaping.throttled.size).toBe(0);
     expect(notifications.published.at(-1)?.type).toBe('FairUseRecovered');
 
     // every transition is on the audit trail
     expect((await fairUse.listEvents(alice)).map((e) => e.eventType)).toEqual([
-      'AbnormalAuthRate',
+      'FairUseBreached',
       'UserThrottled',
       'FairUseRecovered',
+    ]);
+  });
+
+  it('should_report_an_auth_flood_once_and_never_slow_the_member_down', async () => {
+    authLog.setCount('alice', 82); // the user-h vector
+    await useCase.execute({ now: '2026-07-24 10:00:00' });
+    await useCase.execute({ now: '2026-07-24 10:05:00' });
+    await useCase.execute({ now: '2026-07-24 10:10:00' });
+
+    expect(shaping.throttled.size).toBe(0);
+    expect(await fairUse.getState(alice)).toMatchObject({ level: 'none', signInState: 'flooding' });
+
+    authLog.setCount('alice', 2);
+    await useCase.execute({ now: '2026-07-24 10:15:00' });
+
+    expect((await fairUse.getState(alice)).signInState).toBe('normal');
+    expect((await fairUse.listEvents(alice)).map((e) => e.eventType)).toEqual([
+      'AbnormalAuthRate',
+      'AuthRateRecovered',
     ]);
   });
 
@@ -180,7 +207,7 @@ describe('EvaluateFairUse — the user-h scenario end-to-end', () => {
     const report = await isolated.execute({ now: '2026-07-24 10:00:00' });
 
     expect(report.evaluated).toBe(2);
-    expect((await fairUse.getState(Username.parse('bob'))).level).toBe('alerted');
+    expect((await fairUse.getState(Username.parse('bob'))).signInState).toBe('flooding');
     const aliceAudit = await fairUse.listEvents(alice);
     expect(aliceAudit.some((e) => e.eventType === 'FairUseEvaluationError')).toBe(true);
   });
@@ -192,7 +219,7 @@ describe('EvaluateFairUse — the user-h scenario end-to-end', () => {
     identity.setUid('bob', 1002);
     const bob = Username.parse('bob');
     await shaping.throttle(bob, 1002, Bandwidth.mbit(5));
-    await fairUse.saveState(bob, { level: 'throttled', healthState: 'healthy' }, '2026-07-24 09:00:00');
+    await fairUse.saveState(bob, { level: 'throttled', signInState: 'normal', healthState: 'healthy' }, '2026-07-24 09:00:00');
 
     await useCase.execute({ now: '2026-07-24 10:00:00' });
 
@@ -252,7 +279,7 @@ describe('EvaluateFairUse — the user-h scenario end-to-end', () => {
 
     await useCase.execute({ now: '2026-07-24 10:00:00' });
 
-    expect((await fairUse.getState(alice)).level).toBe('none');
+    expect((await fairUse.getState(alice)).signInState).toBe('normal');
     expect(notifications.published).toEqual([]);
   });
 });
@@ -268,10 +295,10 @@ class StateWriteRecordingRepository extends InMemoryFairUseRepository {
 
 describe('EvaluateFairUse report and audit trail', () => {
   it('should_count_a_breach_on_the_first_strike_and_a_throttle_on_the_second', async () => {
-    authLog.setCount('alice', 82);
+    await sustainEgressUntil('2026-07-24 10:00:00'); // baseline
 
-    const first = await useCase.execute({ now: '2026-07-24 10:00:00' });
-    const second = await useCase.execute({ now: '2026-07-24 10:05:00' });
+    const first = await sustainEgressUntil('2026-07-24 10:05:00');
+    const second = await sustainEgressUntil('2026-07-24 10:10:00');
 
     expect(first).toEqual({ evaluated: 1, breaches: 1, throttled: 0 });
     // the throttle run notifies UserThrottled, which is a consequence, not a new breach
@@ -362,7 +389,7 @@ describe('EvaluateFairUse report and audit trail', () => {
     await users.save(aUser().withUsername('bob').withScgiPort(51102).withRtorrentPort(45001).suspended());
     identity.setUid('bob', 1002);
     const bob = Username.parse('bob');
-    await fairUse.saveState(bob, { level: 'throttled', healthState: 'healthy' }, '2026-07-24 09:00:00');
+    await fairUse.saveState(bob, { level: 'throttled', signInState: 'normal', healthState: 'healthy' }, '2026-07-24 09:00:00');
 
     await useCase.execute({ now: '2026-07-24 10:00:00' });
 

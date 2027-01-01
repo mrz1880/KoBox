@@ -288,11 +288,18 @@ function noticeOf(event: AnyDomainEvent): Notice {
         title: `Abnormal SSH sign-in rate for ${event.username}`,
         facts: [
           `${event.username} logged ${String(Math.round(event.perHour))} accepted public-key sign-ins in an hour (limit ${String(event.limitPerHour)}).`,
-          'A leaked key or a runaway script both look like this.',
+          'A leaked key or a runaway script both look like this. Their bandwidth is left alone.',
         ],
         todo: 'Check their SSH key and, if in doubt, remove it from their page.',
         page: member(event.username),
         priority: 'high',
+      };
+    case 'AuthRateRecovered':
+      return {
+        title: `SSH sign-in rate back to normal for ${event.username}`,
+        facts: [`${event.username} is back under their hourly limit of SSH sign-ins.`],
+        page: '/admin/fair-use',
+        priority: 'default',
       };
     case 'ServiceUnhealthy':
       return serviceUnhealthyNotice(event);
@@ -302,7 +309,7 @@ function noticeOf(event: AnyDomainEvent): Notice {
       return {
         title: `${event.username} auto-throttled`,
         facts: [
-          `The breach by ${event.username} persisted: their egress is now shaped to ${mbit(event.rateBps)}.`,
+          `${event.username} kept sending ${mbit(event.observedBps)}, above the ${mbit(event.limitBps)} limit: their egress is now shaped to ${mbit(event.rateBps)}.`,
           'It is lifted automatically once they are back within fair use. Suspension stays manual.',
         ],
         page: '/admin/fair-use',

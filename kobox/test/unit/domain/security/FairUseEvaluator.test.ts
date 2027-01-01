@@ -28,6 +28,7 @@ function evaluate(overrides: Partial<EvaluationInput>): ReturnType<typeof FairUs
     authRate: calmAuth,
     budget,
     level: 'none',
+    signInState: 'normal',
     healthState: 'healthy',
     service: { socketAnswers: true },
     ...overrides,
@@ -39,15 +40,17 @@ describe('FairUseEvaluator — the frozen graduated response', () => {
     const decision = evaluate({});
     expect(decision).toEqual({
       nextLevel: 'none',
+      nextSignInState: 'normal',
       nextHealthState: 'healthy',
       events: [],
       actions: [],
     });
   });
 
-  it('should_alert_first_on_an_auth_flood_never_act_immediately', () => {
+  it('should_report_an_auth_flood_without_touching_the_bandwidth_level', () => {
     const decision = evaluate({ authRate: floodAuth });
-    expect(decision.nextLevel).toBe('alerted');
+    expect(decision.nextSignInState).toBe('flooding');
+    expect(decision.nextLevel).toBe('none');
     expect(decision.actions).toEqual([]);
     expect(decision.events).toEqual([
       { type: 'AbnormalAuthRate', username: 'alice', perHour: 82, limitPerHour: 30 },
@@ -68,12 +71,45 @@ describe('FairUseEvaluator — the frozen graduated response', () => {
     ]);
   });
 
-  it('should_throttle_when_a_breach_persists_past_the_alert', () => {
-    const decision = evaluate({ level: 'alerted', authRate: floodAuth });
+  it('should_never_throttle_an_auth_flood_that_lasts_nor_report_it_twice', () => {
+    const decision = evaluate({ signInState: 'flooding', authRate: floodAuth });
+    expect(decision.nextSignInState).toBe('flooding');
+    expect(decision.nextLevel).toBe('none');
+    expect(decision.actions).toEqual([]);
+    expect(decision.events).toEqual([]);
+  });
+
+  it('should_note_the_end_of_an_auth_flood', () => {
+    const decision = evaluate({ signInState: 'flooding' });
+    expect(decision.nextSignInState).toBe('normal');
+    expect(decision.events).toEqual([{ type: 'AuthRateRecovered', username: 'alice' }]);
+  });
+
+  it('should_only_alert_on_the_first_egress_breach_of_a_member_already_flooding', () => {
+    const decision = evaluate({ signInState: 'flooding', authRate: floodAuth, egress: heavyEgress });
+    expect(decision.nextLevel).toBe('alerted');
+    expect(decision.actions).toEqual([]);
+    expect(decision.events.map((event) => event.type)).toEqual(['FairUseBreached']);
+  });
+
+  it('should_lift_a_throttle_once_egress_settles_although_sign_ins_still_flood', () => {
+    const decision = evaluate({ level: 'throttled', signInState: 'flooding', authRate: floodAuth });
+    expect(decision.nextLevel).toBe('none');
+    expect(decision.actions).toEqual(['unthrottle']);
+  });
+
+  it('should_throttle_when_an_egress_breach_persists_past_the_alert_and_say_why', () => {
+    const decision = evaluate({ level: 'alerted', egress: heavyEgress });
     expect(decision.nextLevel).toBe('throttled');
     expect(decision.actions).toEqual(['throttle']);
     expect(decision.events).toEqual([
-      { type: 'UserThrottled', username: 'alice', rateBps: 5_000_000 },
+      {
+        type: 'UserThrottled',
+        username: 'alice',
+        rateBps: 5_000_000,
+        observedBps: 80_000_000,
+        limitBps: 50_000_000,
+      },
     ]);
   });
 
@@ -106,6 +142,7 @@ describe('FairUseEvaluator — the frozen graduated response', () => {
       authRate: calmAuth,
       budget,
       level: 'none',
+      signInState: 'normal',
       healthState: 'healthy',
       service: { socketAnswers: true },
     });

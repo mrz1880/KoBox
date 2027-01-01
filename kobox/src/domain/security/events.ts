@@ -13,6 +13,11 @@ export interface AbnormalAuthRate {
   readonly limitPerHour: number;
 }
 
+export interface AuthRateRecovered {
+  readonly type: 'AuthRateRecovered';
+  readonly username: string;
+}
+
 export interface ServiceUnhealthy {
   readonly type: 'ServiceUnhealthy';
   readonly username: string;
@@ -27,6 +32,9 @@ export interface UserThrottled {
   readonly type: 'UserThrottled';
   readonly username: string;
   readonly rateBps: number;
+  // the egress that called for it, and the limit it went over
+  readonly observedBps: number;
+  readonly limitBps: number;
 }
 
 export interface FairUseRecovered {
@@ -50,6 +58,7 @@ export interface FirewallApplied {
 export type SecurityEvent =
   | FairUseBreached
   | AbnormalAuthRate
+  | AuthRateRecovered
   | ServiceUnhealthy
   | UserThrottled
   | FairUseRecovered

@@ -389,6 +389,7 @@ function keysSentToTheCatalogue(): ReadonlySet<string> {
     (['none', 'alerted', 'throttled'] as const).map((level) => ({
       username: 'alice',
       level,
+      signIns: level === 'alerted' ? 'flooding' : 'normal',
       health: 'healthy',
       sample: { egressBytes: 1024 ** 3, ingressBytes: 1024 ** 3, sampledAt: NOW },
       events: [{ eventType: 'alerted', detailJson: '{}', createdAt: NOW }],

@@ -1,0 +1,1 @@
+ALTER TABLE `fair_use_state` ADD `sign_in_state` text DEFAULT 'normal' NOT NULL;

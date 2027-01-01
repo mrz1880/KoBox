@@ -1,6 +1,7 @@
 import type { DynDnsBinding } from '../../../domain/security/ports.js';
 import type {
   FairUseLevel,
+  SignInState,
   FairUseAuditEntry,
   UsageSample,
   UserHealthState,
@@ -92,6 +93,7 @@ ${flash(viewer.t, message)}
 export interface FairUseRow {
   readonly username: string;
   readonly level: FairUseLevel;
+  readonly signIns: SignInState;
   readonly health: UserHealthState;
   readonly sample?: UsageSample;
   readonly events: readonly FairUseAuditEntry[];
@@ -114,6 +116,15 @@ function levelChip(level: FairUseLevel, t: Translate): RawHtml {
     return html`<span class="chip warn">${t('alerted')}</span>`;
   }
   return html`<span class="chip ok">${t('none')}</span>`;
+}
+
+function signInChip(signIns: SignInState, t: Translate): RawHtml {
+  switch (signIns) {
+    case 'normal':
+      return html`<span class="chip ok">${t('normal')}</span>`;
+    case 'flooding':
+      return html`<span class="chip warn">${t('too frequent')}</span>`;
+  }
 }
 
 // One limit of an override: a number, or a box to go back to the default.
@@ -140,6 +151,7 @@ export function adminFairUsePage(
     (row) => html`<tr>
   <td>${row.username}</td>
   <td>${levelChip(row.level, viewer.t)}</td>
+  <td>${signInChip(row.signIns, viewer.t)}</td>
   <td>${healthChip(row.health, viewer.t)}</td>
   <td class="num">${row.sample === undefined ? notMeasured(viewer) : formatBytes(row.sample.egressBytes, viewer)}</td>
   <td class="num">${row.sample === undefined ? notMeasured(viewer) : formatBytes(row.sample.ingressBytes, viewer)}</td>
@@ -174,6 +186,7 @@ ${explained(
   alerted: html`<strong>${viewer.t('alerted')}</strong>`,
   throttled: html`<strong>${viewer.t('throttled')}</strong>`,
 })}</p>
+<p>${viewer.t('SSH sign-ins above their hourly limit are only reported to the admins: they never slow a member down.')}</p>
 <p>${sentence(viewer.t, 'Every decision is recorded below, and every one is reversible: a {override} raises the limit for a member who has a reason, without changing it for anyone else.', {
   override: html`<strong>${viewer.t('budget override')}</strong>`,
 })}</p>`,
@@ -182,7 +195,7 @@ ${explained(
 ${flash(viewer.t, message)}
 <table>
   <thead>
-    <tr><th>${viewer.t('User')}</th><th>${viewer.t('Level')}</th><th>${viewer.t('Health')}</th><th>${viewer.t('Egress')}</th><th>${viewer.t('Ingress')}</th><th>${viewer.t('Sampled')}</th></tr>
+    <tr><th>${viewer.t('User')}</th><th>${viewer.t('Level')}</th><th>${viewer.t('SSH sign-ins')}</th><th>${viewer.t('Health')}</th><th>${viewer.t('Egress')}</th><th>${viewer.t('Ingress')}</th><th>${viewer.t('Sampled')}</th></tr>
   </thead>
   <tbody>${tableRows}</tbody>
 </table>

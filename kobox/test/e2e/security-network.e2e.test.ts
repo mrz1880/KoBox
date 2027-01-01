@@ -10,8 +10,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 // Phase 3 E2E on a fresh Debian 13: the user-h scenario end-to-end. A real
 // default-deny firewall applies WITHOUT locking us out, a DynDNS change
 // refreshes whitelist + firewall + fail2ban together, a valid-key SSH flood
-// (invisible to stock fail2ban) walks the graduated ladder: ntfy alert ->
-// real tc/HTB throttle -> recovery. Suspension stays a manual act.
+// (invisible to stock fail2ban) is reported by ntfy, and sustained egress walks
+// the graduated ladder: alert -> real tc/HTB throttle -> recovery. Suspension
+// stays a manual act.
 // No outbound network: DNS via /etc/hosts, ntfy via a local fixture.
 
 const onDebianAsRoot =
@@ -96,6 +97,37 @@ function floodJournal(count: number): void {
 function wipeJournalWindow(): void {
   execFileSync('journalctl', ['--rotate']);
   execFileSync('journalctl', ['--vacuum-time=1s'], { stdio: 'ignore' });
+}
+
+async function evaluateFairUse(): Promise<void> {
+  kobox(['evaluate-fair-use']);
+  await drainQueue();
+}
+
+function fairUseState(): Record<string, unknown> | undefined {
+  return dbRow('SELECT * FROM fair_use_state WHERE username = ?', USER);
+}
+
+// what the passes decided: an admin changing a limit is on the same trail
+function fairUseAudit(): unknown[] {
+  return dbAll(
+    "SELECT event_type FROM fair_use_events WHERE username = ? AND event_type <> 'override-set' ORDER BY id",
+    USER,
+  ).map((row) => row.event_type);
+}
+
+function liveShaping(): string {
+  return sh('tc', ['class', 'show', 'dev', 'eth0']);
+}
+
+function shapingClass(): string {
+  return `1:${uidOf(USER).toString(16)} `;
+}
+
+// UDP to a documentation address: it leaves through eth0 under the member's uid
+// and is counted there, whether or not anything answers.
+function sendTrafficAsMember(): void {
+  sh('runuser', ['-u', USER, '--', 'bash', '-c', 'for i in {1..100}; do head -c 1000 /dev/zero > /dev/udp/203.0.113.99/9; done']);
 }
 
 describe.skipIf(!onDebianAsRoot)('E2E: security & network — the user-h slice', () => {
@@ -240,41 +272,60 @@ describe.skipIf(!onDebianAsRoot)('E2E: security & network — the user-h slice',
     execFileSync('fail2ban-client', ['-t'], { stdio: 'ignore' });
   }, 60_000);
 
-  it('should_walk_the_graduated_ladder_on_a_valid_key_ssh_flood', async () => {
+  it('should_report_a_valid_key_ssh_flood_once_without_slowing_the_member_down', async () => {
     // the user-h vector: valid publickey logins no stock jail can see
     floodJournal(40); // > 30/h budget
 
-    kobox(['evaluate-fair-use']);
-    await drainQueue();
-    expect(dbRow('SELECT * FROM fair_use_state WHERE username = ?', USER)?.level).toBe('alerted');
+    await evaluateFairUse();
+    expect(fairUseState()).toMatchObject({ level: 'none', sign_in_state: 'flooding' });
     const alert = ntfyReceived.at(-1);
     expect(alert?.title).toContain('Abnormal SSH sign-in rate');
     expect(alert?.body).toContain(USER);
     const alertsSoFar = ntfyReceived.length;
 
-    // still flooding -> the throttle engages for real
-    kobox(['evaluate-fair-use']);
-    await drainQueue();
-    expect(dbRow('SELECT * FROM fair_use_state WHERE username = ?', USER)?.level).toBe('throttled');
-    const uidHex = uidOf(USER).toString(16);
-    expect(sh('tc', ['class', 'show', 'dev', 'eth0'])).toContain(`1:${uidHex}`);
+    // still flooding -> nothing more is sent, and no throttle engages
+    await evaluateFairUse();
+    expect(fairUseState()).toMatchObject({ level: 'none', sign_in_state: 'flooding' });
+    expect(liveShaping()).not.toContain(shapingClass());
 
-    // calm again -> recovery lifts the throttle
     wipeJournalWindow();
-    kobox(['evaluate-fair-use']);
-    await drainQueue();
-    expect(dbRow('SELECT * FROM fair_use_state WHERE username = ?', USER)?.level).toBe('none');
-    expect(sh('tc', ['class', 'show', 'dev', 'eth0'])).not.toContain(`1:${uidHex}`);
-    // the throttle and its lifting mend things by themselves: they are on the
-    // audit trail below, not in the admin's notifications
+    await evaluateFairUse();
+    expect(fairUseState()).toMatchObject({ level: 'none', sign_in_state: 'normal' });
     expect(ntfyReceived).toHaveLength(alertsSoFar);
+    expect(fairUseAudit()).toEqual(['AbnormalAuthRate', 'AuthRateRecovered']);
+  }, 120_000);
 
-    // every rung is on the audit trail
-    const audit = dbAll(
-      'SELECT event_type FROM fair_use_events WHERE username = ? ORDER BY id',
-      USER,
-    ).map((row) => row.event_type);
-    expect(audit).toEqual(['AbnormalAuthRate', 'UserThrottled', 'FairUseRecovered']);
+  it('should_walk_the_graduated_ladder_on_sustained_egress', async () => {
+    const alertsSoFar = ntfyReceived.length;
+    const auditSoFar = fairUseAudit().length;
+    // a limit so low that a few packets go over it
+    kobox(['set-fair-use-override', USER, '--egress-bps', '1000']);
+    await drainQueue();
+
+    sendTrafficAsMember();
+    await evaluateFairUse();
+    expect(fairUseState()?.level).toBe('alerted');
+
+    // still above the limit -> the throttle engages for real
+    sendTrafficAsMember();
+    await evaluateFairUse();
+    expect(fairUseState()?.level).toBe('throttled');
+    expect(liveShaping()).toContain(shapingClass());
+
+    // within the limit again -> recovery lifts the throttle
+    kobox(['set-fair-use-override', USER, '--egress-bps', 'clear']);
+    await drainQueue();
+    await evaluateFairUse();
+    expect(fairUseState()?.level).toBe('none');
+    expect(liveShaping()).not.toContain(shapingClass());
+
+    // these mend by themselves: on the audit trail, not in the admin's mailbox
+    expect(ntfyReceived).toHaveLength(alertsSoFar);
+    expect(fairUseAudit().slice(auditSoFar)).toEqual([
+      'FairUseBreached',
+      'UserThrottled',
+      'FairUseRecovered',
+    ]);
   }, 120_000);
 
   it('should_keep_suspension_manual_and_working_under_the_active_firewall', async () => {
