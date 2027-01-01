@@ -117,7 +117,7 @@ describe('admin addresses screen', () => {
 
 describe('admin fair-use screen', () => {
   it('should_show_states_last_usage_and_recent_events', async () => {
-    await fairUse.saveState(alice, { level: 'throttled', healthState: 'healthy' }, '2026-07-25 09:00:00');
+    await fairUse.saveState(alice, { level: 'throttled', signInState: 'normal', healthState: 'healthy' }, '2026-07-25 09:00:00');
     await fairUse.putSample(alice, {
       egressBytes: 123_456_789,
       ingressBytes: 42,
@@ -155,8 +155,21 @@ describe('admin fair-use screen', () => {
     expect(response.body).toContain('July 25, 2026 at 11:55 AM');
   });
 
+  it('should_show_a_sign_in_flood_apart_from_the_bandwidth_level', async () => {
+    await fairUse.saveState(alice, { level: 'none', signInState: 'flooding', healthState: 'healthy' }, '2026-07-25 09:00:00');
+
+    const response = await world.server.inject({
+      method: 'GET',
+      url: '/admin/fair-use',
+      headers: { cookie: admin.cookie, 'accept-language': 'fr-FR' },
+    });
+
+    expect(response.body).toContain('<td><span class="chip ok">aucun</span></td>');
+    expect(response.body).toContain('<td><span class="chip warn">trop fréquentes</span></td>');
+  });
+
   it('should_say_a_member_without_a_sample_is_not_measured', async () => {
-    await fairUse.saveState(alice, { level: 'none', healthState: 'healthy' }, '2026-07-25 09:00:00');
+    await fairUse.saveState(alice, { level: 'none', signInState: 'normal', healthState: 'healthy' }, '2026-07-25 09:00:00');
 
     const response = await world.server.inject({
       method: 'GET',
@@ -169,7 +182,7 @@ describe('admin fair-use screen', () => {
 
   // the screen printed the stored state, healthy or unhealthy, untranslated
   it('should_say_whether_each_members_service_runs_in_the_admins_words', async () => {
-    await fairUse.saveState(alice, { level: 'none', healthState: 'unhealthy' }, '2026-07-25 09:00:00');
+    await fairUse.saveState(alice, { level: 'none', signInState: 'normal', healthState: 'unhealthy' }, '2026-07-25 09:00:00');
 
     const response = await world.server.inject({
       method: 'GET',

@@ -44,6 +44,7 @@ describe('what calls for an admin', () => {
     'FairUseBreached',
     'UserThrottled',
     'FairUseRecovered',
+    'AuthRateRecovered',
   ])('should_leave_%s_to_the_portal', (type) => {
     expect(callsForAnAdmin({ type })).toBe(false);
   });

@@ -155,6 +155,9 @@ export const fairUseState = sqliteTable('fair_use_state', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   username: text('username').notNull().unique(),
   level: text('level', { enum: ['none', 'alerted', 'throttled'] }).notNull(),
+  signInState: text('sign_in_state', { enum: ['normal', 'flooding'] })
+    .notNull()
+    .default('normal'),
   healthState: text('health_state', { enum: ['healthy', 'unhealthy'] })
     .notNull()
     .default('healthy'),

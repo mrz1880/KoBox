@@ -37,9 +37,9 @@ describe('InMemoryUserAddressRepository (dyndns bindings)', () => {
 describe('InMemoryFairUseRepository', () => {
   it('should_mirror_the_sqlite_contract', async () => {
     const repo = new InMemoryFairUseRepository();
-    expect(await repo.getState(alice)).toEqual({ level: 'none', healthState: 'healthy' });
+    expect(await repo.getState(alice)).toEqual({ level: 'none', signInState: 'normal', healthState: 'healthy' });
 
-    await repo.saveState(alice, { level: 'alerted', healthState: 'healthy' }, 't1');
+    await repo.saveState(alice, { level: 'alerted', signInState: 'normal', healthState: 'healthy' }, 't1');
     expect((await repo.getState(alice)).level).toBe('alerted');
 
     await repo.appendEvent(alice, 'FairUseBreached', '{}', 't1');

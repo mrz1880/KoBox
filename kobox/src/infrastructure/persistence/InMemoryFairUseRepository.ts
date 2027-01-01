@@ -15,7 +15,11 @@ export class InMemoryFairUseRepository implements FairUseRepository {
 
   getState(username: Username): Promise<FairUseState> {
     return Promise.resolve(
-      this.states.get(username.value) ?? { level: 'none', healthState: 'healthy' },
+      this.states.get(username.value) ?? {
+        level: 'none',
+        signInState: 'normal',
+        healthState: 'healthy',
+      },
     );
   }
 

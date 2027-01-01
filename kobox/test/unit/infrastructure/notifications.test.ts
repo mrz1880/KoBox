@@ -62,8 +62,9 @@ const EVERY_EVENT: readonly AnyDomainEvent[] = [
   },
   { type: 'FairUseBreached', username: 'alice', metric: 'egress', observedBps: 90_000_000, limitBps: 50_000_000 },
   { type: 'AbnormalAuthRate', username: 'alice', perHour: 82, limitPerHour: 30 },
+  { type: 'AuthRateRecovered', username: 'alice' },
   { type: 'ServiceUnhealthy', username: 'alice', detail: 'rtorrent-alice is not running' },
-  { type: 'UserThrottled', username: 'alice', rateBps: 5_000_000 },
+  { type: 'UserThrottled', username: 'alice', rateBps: 5_000_000, observedBps: 80_000_000, limitBps: 50_000_000 },
   { type: 'FairUseRecovered', username: 'alice' },
   { type: 'DynDnsAddressChanged', username: 'alice', host: 'dyn.example.org', oldIp: '203.0.113.9', newIp: '198.51.100.7' },
   { type: 'FirewallApplied', outcome: 'rolled-back' },
@@ -129,6 +130,7 @@ describe('formatEvent', () => {
     expect(formatted.title).toContain('user-h');
     expect(formatted.body).toContain('82');
     expect(formatted.body).toContain('30');
+    expect(formatted.body).toContain('Their bandwidth is left alone');
   });
 
   it('should_keep_routine_events_at_default_priority', () => {
@@ -210,13 +212,15 @@ describe('formatEvent', () => {
     );
   });
 
-  it('should_describe_a_throttle_with_its_rate', () => {
+  it('should_describe_a_throttle_with_its_rate_and_what_called_for_it', () => {
     const formatted = formatEvent(
-      { type: 'UserThrottled', username: 'user-h', rateBps: 5_000_000 },
+      { type: 'UserThrottled', username: 'user-h', rateBps: 5_000_000, observedBps: 80_000_000, limitBps: 50_000_000 },
       context,
     );
     expect(formatted.priority).toBe('high');
-    expect(formatted.body).toContain('5 Mbit/s');
+    expect(formatted.body).toContain('80 Mbit/s');
+    expect(formatted.body).toContain('50 Mbit/s');
+    expect(formatted.body).toContain('to 5 Mbit/s');
   });
 });
 

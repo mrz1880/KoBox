@@ -91,10 +91,14 @@ export interface DynDnsBindingRepository {
 }
 
 export type FairUseLevel = 'none' | 'alerted' | 'throttled';
+// Apart from the level: sign-ins above their limit are reported, they never
+// slow anyone down.
+export type SignInState = 'normal' | 'flooding';
 export type UserHealthState = 'healthy' | 'unhealthy';
 
 export interface FairUseState {
   readonly level: FairUseLevel;
+  readonly signInState: SignInState;
   readonly healthState: UserHealthState;
 }
 

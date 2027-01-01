@@ -689,6 +689,11 @@ const FR: Readonly<Record<string, string>> = {
   throttled: 'bridé',
   alerted: 'alerté',
   none: 'aucun',
+  normal: 'normales',
+  'too frequent': 'trop fréquentes',
+  'SSH sign-ins': 'Connexions SSH',
+  'SSH sign-ins above their hourly limit are only reported to the admins: they never slow a member down.':
+    'Des connexions SSH au-delà de la limite horaire sont seulement signalées aux admins : elles ne brident jamais un membre.',
   'Nothing is blocked: no blocklist is enabled.':
     'Rien n’est bloqué : aucune liste de blocage n’est activée.',
   'Importing the catalog enables the lists MySB used, and downloads them.':

@@ -170,6 +170,7 @@ export function registerAdminNetworkRoutes(
       rows.push({
         username: user.username.value,
         level: state.level,
+        signIns: state.signInState,
         health: state.healthState,
         ...(sample !== undefined && { sample }),
         events,

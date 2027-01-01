@@ -167,14 +167,23 @@ export class EvaluateFairUse {
       authRate: ConnectionRate.perHour(authCount, AUTH_WINDOW_MINUTES),
       budget,
       level: state.level,
+      signInState: state.signInState,
       healthState: state.healthState,
       service,
     });
 
-    if (decision.nextLevel !== state.level || decision.nextHealthState !== state.healthState) {
+    if (
+      decision.nextLevel !== state.level ||
+      decision.nextSignInState !== state.signInState ||
+      decision.nextHealthState !== state.healthState
+    ) {
       await fairUse.saveState(
         username,
-        { level: decision.nextLevel, healthState: decision.nextHealthState },
+        {
+          level: decision.nextLevel,
+          signInState: decision.nextSignInState,
+          healthState: decision.nextHealthState,
+        },
         now,
       );
     }
