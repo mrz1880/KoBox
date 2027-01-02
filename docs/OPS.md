@@ -837,6 +837,10 @@ resumes where it stopped rather than starting the file over, and a failure is
 recorded with its reason rather than retried blindly — retry is the member's
 call, on a button.
 
+The `Sample` folders inside a download stay on the box, whatever their case: a
+tool on the member's machine that removes them while the rest is crossing made
+rsync fail a download that had arrived.
+
 The remote folder is created before anything is copied into it: copying into a
 folder that does not exist scatters files at the root of the member's NAS, which
 is worse than not copying. The transfer uses `StrictHostKeyChecking=yes` against

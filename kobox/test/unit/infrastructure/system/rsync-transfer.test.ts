@@ -147,6 +147,14 @@ describe('RsyncOverSshTransfer', () => {
     expect(argv.join(' ')).toContain('ssh -F none ');
   });
 
+  it('should_leave_out_the_sample_folders_of_a_download', async () => {
+    const runner = new ScriptedRunner();
+
+    await transfer(runner);
+
+    expect(runner.rsyncs().at(-1)?.args).toContain('--exclude=*/[Ss][Aa][Mm][Pp][Ll][Ee]/');
+  });
+
   it('should_make_the_remote_folders_with_rsync_alone_before_it_copies', async () => {
     // a Synology gives a shell to administrators alone: `mkdir -p` over ssh
     // refused an ordinary account allowed rsync and SFTP
