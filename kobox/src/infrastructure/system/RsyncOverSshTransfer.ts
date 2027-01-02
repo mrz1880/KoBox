@@ -24,6 +24,12 @@ function assertNotToldToStop(result: CommandResult): void {
   }
 }
 
+// The excerpt a release comes with, useless beside the whole. Tools on the
+// member's machine remove these folders as they arrive, and rsync then reads as
+// failed an episode that is there. Inside the download only: one that is itself
+// called Sample is what the member asked for.
+const SAMPLE_FOLDERS = '*/[Ss][Aa][Mm][Pp][Ll][Ee]/';
+
 // What ssh and the member's machine say at every sign-in, whatever happens
 // next: never why a file did not arrive.
 const SIGN_IN_CHATTER = [
@@ -165,6 +171,7 @@ export class RsyncOverSshTransfer implements FileTransferPort {
           '--archive',
           '--partial',
           '--append-verify',
+          `--exclude=${SAMPLE_FOLDERS}`,
           '--timeout=120',
           ...remoteShellWith(['-F', 'none', ...this.knownHosts.sshOptionsFrom(knownHosts)]),
           source.value,

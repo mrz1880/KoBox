@@ -1,7 +1,7 @@
 import { execFileSync, spawn, type ExecFileSyncOptions } from 'node:child_process';
-import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import Database from 'better-sqlite3';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { aTorrentFile } from '../builders/TorrentFileBuilder.js';
@@ -91,15 +91,20 @@ function markerCount(): number {
   }
 }
 
-// A real file where a real finished download of the films folder would have
-// left one, announced by rTorrent's own shim, then the spool sweep, the event
-// that queues the transfer and the immediate pass it chains: one drain per step
-function finishDownload(name: string, infoHash: string): void {
+// Real files where a real finished download of the films folder would have
+// left them, announced by rTorrent's own shim, then the spool sweep, the event
+// that queues the transfer and the immediate pass it chains: one drain per step.
+// A download of several files names them under its own folder.
+function finishDownload(name: string, infoHash: string, files: readonly string[] = ['']): void {
   const completed = join(HOME, 'rtorrent/complete/films');
   sh('install', ['-d', '-o', USER, '-g', USER, completed]);
   const payload = join(completed, name);
-  writeFileSync(payload, 'x'.repeat(4096));
-  sh('chown', [`${USER}:${USER}`, payload]);
+  for (const file of files) {
+    const path = join(payload, file);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, 'x'.repeat(4096));
+  }
+  sh('chown', ['-R', `${USER}:${USER}`, payload]);
   sh('runuser', [
     '-u', USER, '--', 'sh', join(HOME, '.rTorrent_finished.sh'),
     infoHash, payload, completed, name, '', 'films',
@@ -384,6 +389,26 @@ describe.skipIf(!onDebianAsRoot)('E2E: torrent lifecycle with a real rtorrent', 
     }
     expect(readFileSync(landed, 'utf8')).toHaveLength(4096);
   }, 90_000);
+
+  // Seen on 2027-01-01: a member's machine removed the Sample folders while the
+  // episodes were crossing, and whole episodes that had arrived read as failed
+  it('should_leave_the_sample_folders_of_a_download_behind', () => {
+    const name = 'Some.Season.2026';
+    finishDownload(name, 'd'.repeat(40), [
+      'Episode.1/episode.mkv',
+      'Episode.1/Sample/episode-sample.mkv',
+      'Episode.2/sample/episode-sample.mkv',
+      'Episode.2/Samples/kept.mkv',
+    ]);
+
+    const row = dbRow('SELECT state, last_error FROM sync_transfers WHERE username = ? AND source LIKE ?', USER, `%/${name}`);
+    expect(row?.state, String(row?.last_error)).toBe('sent');
+    const landed = sh('find', ['.', '-type', 'f'], { cwd: `/home/e2esynctarget/incoming/films/${name}` });
+    expect(landed.trim().split('\n').sort()).toEqual([
+      './Episode.1/episode.mkv',
+      './Episode.2/Samples/kept.mkv',
+    ]);
+  }, 120_000);
 
   // Seen on 2026-11-05: a member who never ran the check had every transfer
   // refused for five days, the machine having no recorded identity. A second
